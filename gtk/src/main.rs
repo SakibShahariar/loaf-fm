@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
@@ -145,6 +145,9 @@ fn build_ui(app: &adw::Application) {
     preview_button.set_tooltip_text(Some("Preview selected item (Space)"));
     preview_button.set_sensitive(false);
     toolbar.append(&preview_button);
+    let split_toggle = gtk::ToggleButton::with_label("Split");
+    split_toggle.set_tooltip_text(Some("Show or hide the independent second pane"));
+    toolbar.append(&split_toggle);
 
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
     content.set_wide_handle(true);
@@ -385,12 +388,205 @@ fn build_ui(app: &adw::Application) {
     main_area.append(&view_stack);
     main_area.append(&status);
 
+    // The second pane has its own navigation/history and file-view state. It
+    // deliberately reuses Loaf's scanner and row renderer, not the primary
+    // pane's widgets or current-path state.
+    let secondary_nav = Rc::new(RefCell::new(Navigation {
+        current: home.clone(),
+        view: {
+            let mut view = FileViewState::default();
+            view.set_presentation(Presentation::List);
+            view
+        },
+        ..Default::default()
+    }));
+    let secondary_area = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    secondary_area.set_margin_start(8);
+    secondary_area.set_margin_end(8);
+    secondary_area.set_margin_top(8);
+    let secondary_header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let secondary_back = icon_button("go-previous-symbolic", "Second pane: go back");
+    let secondary_forward = icon_button("go-next-symbolic", "Second pane: go forward");
+    let secondary_up = icon_button("go-up-symbolic", "Second pane: parent folder");
+    let secondary_refresh = icon_button("view-refresh-symbolic", "Second pane: refresh");
+    let secondary_location = gtk::Entry::builder()
+        .hexpand(true)
+        .placeholder_text("Second pane location")
+        .build();
+    secondary_location.set_text(&home.to_string_lossy());
+    secondary_header.append(&secondary_back);
+    secondary_header.append(&secondary_forward);
+    secondary_header.append(&secondary_up);
+    secondary_header.append(&secondary_location);
+    secondary_header.append(&secondary_refresh);
+    let secondary_list_scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .build();
+    let secondary_list = gtk::ListBox::new();
+    secondary_list.add_css_class("boxed-list");
+    secondary_list.set_selection_mode(gtk::SelectionMode::Multiple);
+    secondary_list.set_activate_on_single_click(false);
+    secondary_list_scroll.set_child(Some(&secondary_list));
+    let secondary_status = gtk::Label::new(Some("Second pane is ready"));
+    secondary_status.set_xalign(0.0);
+    secondary_status.add_css_class("dim-label");
+    secondary_status.set_margin_start(8);
+    secondary_status.set_margin_bottom(6);
+    secondary_area.append(&secondary_header);
+    secondary_area.append(&secondary_list_scroll);
+    secondary_area.append(&secondary_status);
+
+    let pane_split = gtk::Paned::new(gtk::Orientation::Horizontal);
+    pane_split.set_wide_handle(true);
+    pane_split.set_resize_start_child(true);
+    pane_split.set_resize_end_child(true);
+    pane_split.set_shrink_start_child(true);
+    pane_split.set_shrink_end_child(true);
+    pane_split.set_start_child(Some(&main_area));
+    pane_split.set_end_child(Some(&secondary_area));
+    pane_split.set_position(650);
+    secondary_area.set_visible(false);
+
+    let split_initialized = Rc::new(Cell::new(false));
+    {
+        let primary_nav = navigation.clone();
+        let secondary = secondary_nav.clone();
+        let location_entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        let initialized = split_initialized.clone();
+        split_toggle.connect_toggled(move |button| {
+            let visible = button.is_active();
+            secondary_area.set_visible(visible);
+            if visible && !initialized.get() {
+                let path = primary_nav.borrow().current.clone();
+                {
+                    let mut state = secondary.borrow_mut();
+                    state.current = path.clone();
+                    state.back.clear();
+                    state.forward.clear();
+                }
+                location_entry.set_text(&path.to_string_lossy());
+                initialized.set(true);
+                populate_files(&list, &path, &secondary, &location_entry, &status_label);
+            }
+        });
+    }
+
+    {
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        secondary_location.connect_activate(move |input| {
+            let path = PathBuf::from(input.text().as_str());
+            if path.is_dir() {
+                navigate(&nav, &path, true);
+                populate_files(&list, &path, &nav, &entry, &status_label);
+            } else {
+                status_label.set_text("That folder does not exist or cannot be opened");
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        secondary_list.connect_row_activated(move |_, row| {
+            let Some(name) = row.tooltip_text() else { return };
+            let path = nav.borrow().current.join(name.as_str());
+            if path.is_dir() {
+                navigate(&nav, &path, true);
+                entry.set_text(&path.to_string_lossy());
+                populate_files(&list, &path, &nav, &entry, &status_label);
+            } else {
+                let uri = gtk::gio::File::for_path(&path).uri();
+                if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(
+                    &uri,
+                    None::<&gtk::gio::AppLaunchContext>,
+                ) {
+                    status_label.set_text(&format!("Could not open file: {error}"));
+                }
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        secondary_back.connect_clicked(move |_| {
+            let target = {
+                let mut state = nav.borrow_mut();
+                let current = state.current.clone();
+                if let Some(path) = state.back.pop() {
+                    state.forward.push(current);
+                    Some(path)
+                } else { None }
+            };
+            if let Some(path) = target {
+                navigate(&nav, &path, false);
+                entry.set_text(&path.to_string_lossy());
+                populate_files(&list, &path, &nav, &entry, &status_label);
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        secondary_forward.connect_clicked(move |_| {
+            let target = {
+                let mut state = nav.borrow_mut();
+                let current = state.current.clone();
+                if let Some(path) = state.forward.pop() {
+                    state.back.push(current);
+                    Some(path)
+                } else { None }
+            };
+            if let Some(path) = target {
+                navigate(&nav, &path, false);
+                entry.set_text(&path.to_string_lossy());
+                populate_files(&list, &path, &nav, &entry, &status_label);
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        secondary_up.connect_clicked(move |_| {
+            let parent = nav.borrow().current.parent().map(Path::to_path_buf);
+            if let Some(path) = parent {
+                navigate(&nav, &path, true);
+                entry.set_text(&path.to_string_lossy());
+                populate_files(&list, &path, &nav, &entry, &status_label);
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        secondary_refresh.connect_clicked(move |_| {
+            let path = nav.borrow().current.clone();
+            populate_files(&list, &path, &nav, &entry, &status_label);
+        });
+    }
+
     let sidebar_scroll = gtk::ScrolledWindow::builder()
         .vexpand(true)
         .child(&sidebar)
         .build();
     content.set_start_child(Some(&sidebar_scroll));
-    content.set_end_child(Some(&main_area));
+    content.set_end_child(Some(&pane_split));
     content.set_position(210);
 
     root.append(&header);
