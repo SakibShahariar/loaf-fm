@@ -14,6 +14,8 @@ struct Navigation {
     view: FileViewState,
     grid: Option<gtk::FlowBox>,
     tabs: Vec<PathBuf>,
+    tab_back: Vec<Vec<PathBuf>>,
+    tab_forward: Vec<Vec<PathBuf>>,
     active_tab: usize,
 }
 
@@ -37,6 +39,8 @@ fn build_ui(app: &adw::Application) {
     let navigation = Rc::new(RefCell::new(Navigation {
         current: home.clone(),
         tabs: vec![home.clone()],
+        tab_back: vec![Vec::new()],
+        tab_forward: vec![Vec::new()],
         active_tab: 0,
         ..Default::default()
     }));
@@ -422,7 +426,14 @@ fn build_ui(app: &adw::Application) {
         initial_tab.connect_clicked(move |_| {
             let target = {
                 let mut state = nav.borrow_mut();
+                let old = state.active_tab;
+                if old < state.tab_back.len() {
+                    state.tab_back[old] = state.back.clone();
+                    state.tab_forward[old] = state.forward.clone();
+                }
                 state.active_tab = 0;
+                state.back = state.tab_back.first().cloned().unwrap_or_default();
+                state.forward = state.tab_forward.first().cloned().unwrap_or_default();
                 state.tabs.first().cloned().unwrap_or_else(|| state.current.clone())
             };
             navigate(&nav, &target, false);
@@ -442,6 +453,8 @@ fn build_ui(app: &adw::Application) {
             let index = {
                 let mut state = nav.borrow_mut();
                 state.tabs.push(target.clone());
+                state.tab_back.push(Vec::new());
+                state.tab_forward.push(Vec::new());
                 state.active_tab = state.tabs.len() - 1;
                 state.back.clear();
                 state.forward.clear();
@@ -456,7 +469,14 @@ fn build_ui(app: &adw::Application) {
             button.connect_clicked(move |_| {
                 let target = {
                     let mut state = nav_for_button.borrow_mut();
+                    let old = state.active_tab;
+                    if old < state.tab_back.len() {
+                        state.tab_back[old] = state.back.clone();
+                        state.tab_forward[old] = state.forward.clone();
+                    }
                     state.active_tab = index;
+                    state.back = state.tab_back.get(index).cloned().unwrap_or_default();
+                    state.forward = state.tab_forward.get(index).cloned().unwrap_or_default();
                     state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone())
                 };
                 navigate(&nav_for_button, &target, false);
@@ -640,7 +660,12 @@ fn build_ui(app: &adw::Application) {
                 }
             };
             if let Some(path) = target {
-                nav.borrow_mut().current = path;
+                {
+                    let mut state = nav.borrow_mut();
+                    state.current = path.clone();
+                    let active = state.active_tab;
+                    if active < state.tabs.len() { state.tabs[active] = path; }
+                }
                 refresh();
             }
         });
@@ -1093,6 +1118,12 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
 
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     let mut state = nav.borrow_mut();
+    if state.tabs.is_empty() {
+        state.tabs.push(path.to_path_buf());
+        state.tab_back.push(Vec::new());
+        state.tab_forward.push(Vec::new());
+        state.active_tab = 0;
+    }
     if state.tabs.is_empty() {
         state.tabs.push(path.to_path_buf());
         state.active_tab = 0;
