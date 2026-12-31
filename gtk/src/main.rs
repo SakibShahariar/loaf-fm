@@ -389,18 +389,40 @@ fn build_ui(app: &adw::Application) {
         let location_entry = location.clone();
         let status_label = status.clone();
         let search_entry = search.clone();
+        let hidden = show_hidden.clone();
+        let backups = show_backups.clone();
+        let sort = sort_by.clone();
+        let folder_order = folder_order.clone();
+        let direction = sort_direction.clone();
+        let grid_button = grid_view_button.clone();
+        let list_button = list_view_button.clone();
         let back = back_button.clone();
         let forward = forward_button.clone();
         let up = up_button.clone();
         move || {
             let state = nav.borrow();
             let current = state.current.clone();
+            let filter = state.view.filter().to_string();
+            let show_hidden_value = state.view.show_hidden();
+            let show_backup_value = state.view.show_backup();
+            let spec = state.view.sort().clone();
+            let presentation = state.view.presentation();
             back.set_sensitive(!state.back.is_empty());
             forward.set_sensitive(!state.forward.is_empty());
             up.set_sensitive(current.parent().is_some());
             drop(state);
             location_entry.set_text(&current.to_string_lossy());
-            search_entry.set_text("");
+            if search_entry.text().as_str() != filter { search_entry.set_text(&filter); }
+            hidden.set_active(show_hidden_value);
+            backups.set_active(show_backup_value);
+            sort.set_selected(match spec.key.as_str() { "modified" => 1, "size" => 2, "type" => 3, _ => 0 });
+            folder_order.set_selected(match spec.folders.as_str() { "last" => 1, "mixed" => 2, _ => 0 });
+            direction.set_active(spec.ascending);
+            direction.set_label(if spec.ascending { "Ascending" } else { "Descending" });
+            match presentation {
+                Presentation::Grid => grid_button.set_active(true),
+                Presentation::List => list_button.set_active(true),
+            }
             populate_files(&list, &current, &nav, &location_entry, &status_label);
         }
     };
