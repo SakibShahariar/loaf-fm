@@ -173,7 +173,33 @@ fn build_ui(app: &adw::Application) {
     file_list.add_css_class("boxed-list");
     file_list.set_selection_mode(gtk::SelectionMode::Multiple);
     file_list.set_activate_on_single_click(false);
-    files_scroll.set_child(Some(&file_list));
+
+    let list_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let list_header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    list_header.set_margin_start(12);
+    list_header.set_margin_end(12);
+    list_header.set_margin_top(10);
+    list_header.set_margin_bottom(8);
+    let icon_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    icon_spacer.set_size_request(24, -1);
+    list_header.append(&icon_spacer);
+    let name_heading = gtk::Label::new(Some("Name"));
+    name_heading.set_xalign(0.0);
+    name_heading.set_hexpand(true);
+    name_heading.add_css_class("dim-label");
+    name_heading.add_css_class("caption");
+    list_header.append(&name_heading);
+    for (heading, width, align) in [("Type", 90, 0.0), ("Modified", 125, 1.0), ("Size", 82, 1.0)] {
+        let label = gtk::Label::new(Some(heading));
+        label.set_width_request(width);
+        label.set_xalign(align);
+        label.add_css_class("dim-label");
+        label.add_css_class("caption");
+        list_header.append(&label);
+    }
+    list_page.append(&list_header);
+    list_page.append(&file_list);
+    files_scroll.set_child(Some(&list_page));
 
     let file_grid = gtk::FlowBox::new();
     file_grid.set_selection_mode(gtk::SelectionMode::Multiple);
