@@ -600,8 +600,12 @@ fn build_ui(app: &adw::Application) {
         open_other_pane.connect_clicked(move |_| {
             let target = {
                 let state = primary.borrow();
-                state.view.selected_paths().iter().next().cloned()
-                    .map(|path| if path.is_dir() { path } else { path.parent().unwrap_or(&state.current).to_path_buf() })
+                state.view.entries().iter()
+                    .find(|entry| state.view.is_selected(&entry.path))
+                    .map(|entry| {
+                        let path = PathBuf::from(&entry.path);
+                        if entry.is_dir { path } else { path.parent().unwrap_or(&state.current).to_path_buf() }
+                    })
                     .unwrap_or_else(|| state.current.clone())
             };
             toggle.set_active(true);
@@ -635,6 +639,51 @@ fn build_ui(app: &adw::Application) {
                 status_label.set_text(&format!("{count} selected"));
             }
         });
+    }
+
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if modifiers.contains(gtk::gdk::ModifierType::ALT_MASK) && key == gtk::gdk::Key::Up {
+                let parent = nav.borrow().current.parent().map(Path::to_path_buf);
+                if let Some(path) = parent {
+                    navigate(&nav, &path, true);
+                    entry.set_text(&path.to_string_lossy());
+                    populate_files(&list, &path, &nav, &entry, &status_label);
+                }
+                return gtk::glib::Propagation::Stop;
+            }
+            if key == gtk::gdk::Key::F5 {
+                let path = nav.borrow().current.clone();
+                populate_files(&list, &path, &nav, &entry, &status_label);
+                return gtk::glib::Propagation::Stop;
+            }
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::l {
+                entry.grab_focus();
+                entry.select_region(0, -1);
+                return gtk::glib::Propagation::Stop;
+            }
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::a {
+                let (selected, current) = {
+                    let mut state = nav.borrow_mut();
+                    state.view.select_visible();
+                    (state.view.selected_paths().clone(), state.current.clone())
+                };
+                sync_list_selection(&list, &selected, &current);
+                return gtk::glib::Propagation::Stop;
+            }
+            if key == gtk::gdk::Key::Escape {
+                nav.borrow_mut().view.clear_selection();
+                list.unselect_all();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        secondary_area.add_controller(keys);
     }
 
     let sidebar_scroll = gtk::ScrolledWindow::builder()
