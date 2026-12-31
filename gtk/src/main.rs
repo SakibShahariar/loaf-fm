@@ -719,9 +719,10 @@ fn build_ui(app: &adw::Application) {
 
 fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
     let state = nav.borrow();
-    state.view.visible_entries()
+    let selected = state.view.visible_entries()
         .find(|entry| state.view.selected_paths().contains(Path::new(&entry.path)))
-        .map(|entry| PathBuf::from(&entry.path))
+        .map(|entry| PathBuf::from(&entry.path));
+    selected
 }
 
 fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
