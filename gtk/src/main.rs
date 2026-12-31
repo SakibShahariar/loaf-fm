@@ -18,6 +18,8 @@ struct Navigation {
     tab_forward: Vec<Vec<PathBuf>>,
     tab_views: Vec<FileViewState>,
     tab_labels: Vec<gtk::Label>,
+    tab_ids: Vec<u64>,
+    next_tab_id: u64,
     active_tab: usize,
 }
 
@@ -53,6 +55,8 @@ fn build_ui(app: &adw::Application) {
             view.set_presentation(Presentation::List);
             view
         }],
+        tab_ids: vec![1],
+        next_tab_id: 2,
         active_tab: 0,
         ..Default::default()
     }));
@@ -458,49 +462,34 @@ fn build_ui(app: &adw::Application) {
     navigation.borrow_mut().tab_labels.push(initial_tab_label);
     {
         let nav = navigation.clone();
-        let buttons_for_initial = tab_buttons.clone();
-        let refresh_tab = refresh_view.clone();
+        let buttons = tab_buttons.clone();
+        let refresh = refresh_view.clone();
         initial_tab.connect_clicked(move |_| {
-            let (target, restored_view) = {
-                let mut state = nav.borrow_mut();
-                let old = state.active_tab;
-                if old < state.tab_back.len() {
-                    state.tab_back[old] = state.back.clone();
-                    state.tab_forward[old] = state.forward.clone();
-                }
-                state.tab_views[old] = state.view.clone();
-                state.active_tab = 0;
-                let restored_view = state.tab_views.first().cloned().unwrap_or_default();
-                state.back = state.tab_back.first().cloned().unwrap_or_default();
-                state.forward = state.tab_forward.first().cloned().unwrap_or_default();
-                let target = state.tabs.first().cloned().unwrap_or_else(|| state.current.clone());
-                (target, restored_view)
-            };
-            set_active_tab_button(&buttons_for_initial, 0);
-            navigate(&nav, &target, false);
-            nav.borrow_mut().view = restored_view;
-            refresh_tab();
+            switch_tab_by_id(&nav, &buttons, 1, &refresh);
         });
     }
     {
         let nav = navigation.clone();
         let strip = tab_strip.clone();
         let buttons = tab_buttons.clone();
-        let refresh_new_tab = refresh_view.clone();
+        let refresh = refresh_view.clone();
         add_tab.connect_clicked(move |_| {
             let target = nav.borrow().current.clone();
-            let index = {
+            let (index, tab_id) = {
                 let mut state = nav.borrow_mut();
+                let tab_id = state.next_tab_id;
+                state.next_tab_id = state.next_tab_id.saturating_add(1);
                 state.tabs.push(target.clone());
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
                 let mut inherited_view = state.view.clone();
                 inherited_view.clear_selection();
                 state.tab_views.push(inherited_view);
+                state.tab_ids.push(tab_id);
                 state.active_tab = state.tabs.len() - 1;
                 state.back.clear();
                 state.forward.clear();
-                state.active_tab
+                (state.active_tab, tab_id)
             };
             let button = gtk::Button::new();
             let tab_label = gtk::Label::new(Some(&tab_title(&target)));
@@ -509,35 +498,16 @@ fn build_ui(app: &adw::Application) {
             nav.borrow_mut().tab_labels.push(tab_label);
             let nav_for_button = nav.clone();
             let buttons_for_button = buttons.clone();
-            let refresh_switched_tab = refresh_new_tab.clone();
+            let refresh_for_button = refresh.clone();
             button.connect_clicked(move |_| {
-                let (target, restored_view) = {
-                    let mut state = nav_for_button.borrow_mut();
-                    let old = state.active_tab;
-                    if old < state.tab_back.len() {
-                        state.tab_back[old] = state.back.clone();
-                        state.tab_forward[old] = state.forward.clone();
-                    }
-                    state.tab_views[old] = state.view.clone();
-                    state.active_tab = index;
-                    let restored_view = state.tab_views.get(index).cloned().unwrap_or_default();
-                    state.back = state.tab_back.get(index).cloned().unwrap_or_default();
-                    state.forward = state.tab_forward.get(index).cloned().unwrap_or_default();
-                    let target = state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone());
-                    (target, restored_view)
-                };
-                set_active_tab_button(&buttons_for_button, index);
-                navigate(&nav_for_button, &target, false);
-                nav_for_button.borrow_mut().view = restored_view;
-                refresh_switched_tab();
+                switch_tab_by_id(&nav_for_button, &buttons_for_button, tab_id, &refresh_for_button);
             });
             strip.insert_child_after(&button, buttons.borrow().last());
             buttons.borrow_mut().push(button);
             set_active_tab_button(&buttons, index);
-            refresh_new_tab();
+            refresh();
         });
     }
-
     root.append(&tab_strip);
     root.append(&content);
     window.set_content(Some(&root));
@@ -1188,6 +1158,77 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
     button
 }
 
+fn switch_tab_by_id<F: Fn()>(
+    nav: &Rc<RefCell<Navigation>>,
+    buttons: &Rc<RefCell<Vec<gtk::Button>>>,
+    tab_id: u64,
+    refresh: &F,
+) {
+    let (index, target, restored_view) = {
+        let mut state = nav.borrow_mut();
+        let Some(index) = state.tab_ids.iter().position(|id| *id == tab_id) else {
+            return;
+        };
+        let old = state.active_tab;
+        if old < state.tab_back.len() {
+            state.tab_back[old] = state.back.clone();
+            state.tab_forward[old] = state.forward.clone();
+            state.tab_views[old] = state.view.clone();
+        }
+        state.active_tab = index;
+        state.back = state.tab_back[index].clone();
+        state.forward = state.tab_forward[index].clone();
+        (index, state.tabs[index].clone(), state.tab_views[index].clone())
+    };
+    set_active_tab_button(buttons, index);
+    navigate(nav, &target, false);
+    nav.borrow_mut().view = restored_view;
+    refresh();
+}
+
+fn close_active_tab<F: Fn()>(
+    nav: &Rc<RefCell<Navigation>>,
+    strip: &gtk::Box,
+    buttons: &Rc<RefCell<Vec<gtk::Button>>>,
+    refresh: &F,
+) {
+    let (index, target, restored_view) = {
+        let mut state = nav.borrow_mut();
+        if state.tabs.len() <= 1 {
+            return;
+        }
+        let old = state.active_tab;
+        if old < state.tab_back.len() {
+            state.tab_back[old] = state.back.clone();
+            state.tab_forward[old] = state.forward.clone();
+            state.tab_views[old] = state.view.clone();
+        }
+        let removed = state.active_tab;
+        state.tabs.remove(removed);
+        state.tab_back.remove(removed);
+        state.tab_forward.remove(removed);
+        state.tab_views.remove(removed);
+        state.tab_labels.remove(removed);
+        state.tab_ids.remove(removed);
+        state.active_tab = removed.min(state.tabs.len() - 1);
+        let index = state.active_tab;
+        state.back = state.tab_back[index].clone();
+        state.forward = state.tab_forward[index].clone();
+        (index, state.tabs[index].clone(), state.tab_views[index].clone())
+    };
+    if let Some(button) = buttons.borrow_mut().get_mut(index).cloned() {
+        let _ = button;
+    }
+    let removed_button = buttons.borrow_mut().remove(
+        nav.borrow().active_tab.min(buttons.borrow().len().saturating_sub(1))
+    );
+    strip.remove(&removed_button);
+    set_active_tab_button(buttons, index);
+    navigate(nav, &target, false);
+    nav.borrow_mut().view = restored_view;
+    refresh();
+}
+
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     let mut state = nav.borrow_mut();
     if state.tabs.is_empty() {
@@ -1196,6 +1237,8 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.tab_forward.push(Vec::new());
         state.tab_views.push(state.view.clone());
         state.tab_labels.push(gtk::Label::new(Some(&tab_title(path))));
+        state.tab_ids.push(state.next_tab_id);
+        state.next_tab_id = state.next_tab_id.saturating_add(1);
         state.active_tab = 0;
     }
     let active = state.active_tab;
