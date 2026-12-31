@@ -22,7 +22,7 @@ cargo run --manifest-path gtk/Cargo.toml
 
 ## Current scope
 
-The first milestone is a native GTK file-browser shell:
+The first milestone is a native GTK file-browser shell. It already reuses the existing\n\`src/listing.rs\` scanner and file classifier rather than duplicating basic filesystem\nclassification in the new frontend:
 
 - libadwaita application window and GTK header bar
 - places sidebar
