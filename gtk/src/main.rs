@@ -180,17 +180,31 @@ fn build_ui(app: &adw::Application) {
 
     {
         let stack = view_stack.clone();
+        let grid = file_grid.clone();
+        let nav = navigation.clone();
         grid_view_button.connect_toggled(move |button| {
             if button.is_active() {
                 stack.set_visible_child_name("grid");
+                let state = nav.borrow();
+                let selected = state.view.selected_paths().clone();
+                let current = state.current.clone();
+                drop(state);
+                sync_grid_selection(&grid, &selected, &current);
             }
         });
     }
     {
         let stack = view_stack.clone();
+        let list = file_list.clone();
+        let nav = navigation.clone();
         list_view_button.connect_toggled(move |button| {
             if button.is_active() {
                 stack.set_visible_child_name("list");
+                let state = nav.borrow();
+                let selected = state.view.selected_paths().clone();
+                let current = state.current.clone();
+                drop(state);
+                sync_list_selection(&list, &selected, &current);
             }
         });
     }
@@ -517,6 +531,41 @@ fn build_ui(app: &adw::Application) {
 
     refresh_view();
     window.present();
+}
+
+
+fn sync_list_selection(
+    list: &gtk::ListBox,
+    selected: &std::collections::HashSet<PathBuf>,
+    current: &Path,
+) {
+    list.unselect_all();
+    let mut child = list.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() else { continue };
+        let Some(name) = row.tooltip_text() else { continue };
+        if selected.contains(&current.join(name.as_str())) {
+            list.select_row(Some(row));
+        }
+    }
+}
+
+fn sync_grid_selection(
+    grid: &gtk::FlowBox,
+    selected: &std::collections::HashSet<PathBuf>,
+    current: &Path,
+) {
+    grid.unselect_all();
+    let mut child = grid.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        let Some(card) = widget.downcast_ref::<gtk::FlowBoxChild>() else { continue };
+        let Some(name) = card.tooltip_text() else { continue };
+        if selected.contains(&current.join(name.as_str())) {
+            grid.select_child(card);
+        }
+    }
 }
 
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
