@@ -36,7 +36,7 @@ maintaining a second implementation of file classification and natural sorting.
 - separate responsive icon-card grid and detailed metadata list, switchable without rescanning the folder
 - live sorting by name, modification time, size, or type, with ascending/descending direction; sorting reuses the in-memory entries rather than rescanning the directory
 - path-keyed selection state shared by both renderers; selection survives presentation switches, sorting changes, and refreshes for paths that still exist
-- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
+- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
 - single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
 - matching rename/copy/move/trash context actions from grid cards and list rows
 - open files with the desktop's default application
