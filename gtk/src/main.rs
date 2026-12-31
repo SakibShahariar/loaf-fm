@@ -410,7 +410,11 @@ fn build_ui(app: &adw::Application) {
                 let Some(name) = card.tooltip_text() else { continue };
                 card.set_visible(visible_paths.contains(&current.join(name.as_str())));
             }
-            let summary = if query.trim().is_empty() {
+            let summary = if visible == 0 && total > 0 && !query.trim().is_empty() {
+                "No matching files".to_string()
+            } else if query.trim().is_empty() && visible == 0 && total > 0 {
+                "No visible items — try Show Hidden or Show Backups".to_string()
+            } else if query.trim().is_empty() {
                 format!("{visible} items")
             } else {
                 format!("{visible} of {total} items")
