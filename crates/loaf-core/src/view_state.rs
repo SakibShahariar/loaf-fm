@@ -20,6 +20,7 @@ pub enum Presentation {
 pub struct FileViewState {
     entries: Vec<Entry>,
     selected: HashSet<PathBuf>,
+    selection_anchor: Option<PathBuf>,
     presentation: Presentation,
     show_hidden: bool,
     show_backup: bool,
@@ -32,6 +33,7 @@ impl Default for FileViewState {
         Self {
             entries: Vec::new(),
             selected: HashSet::new(),
+            selection_anchor: None,
             presentation: Presentation::Grid,
             show_hidden: false,
             show_backup: false,
@@ -50,6 +52,9 @@ impl FileViewState {
         // Keep selection only for paths that still exist after a refresh.
         let present: HashSet<PathBuf> = entries.iter().map(|e| PathBuf::from(&e.path)).collect();
         self.selected.retain(|path| present.contains(path));
+        if self.selection_anchor.as_ref().is_some_and(|path| !present.contains(path)) {
+            self.selection_anchor = None;
+        }
         listing::sort(&mut entries, &self.sort);
         self.entries = entries;
     }
@@ -97,7 +102,31 @@ impl FileViewState {
         let path = path.as_ref();
         if self.entries.iter().any(|entry| Path::new(&entry.path) == path) {
             self.selected.insert(path.to_path_buf());
+            self.selection_anchor = Some(path.to_path_buf());
         }
+    }
+
+    /// Select the visible range between the last anchor and `path`, inclusive.
+    /// The range is resolved from the current presentation order, but stored
+    /// as paths so later sorting cannot silently retarget the selection.
+    pub fn select_range_to(&mut self, path: impl AsRef<Path>) {
+        let target = path.as_ref();
+        let visible: Vec<PathBuf> = self.visible_entries()
+            .map(|entry| PathBuf::from(&entry.path))
+            .collect();
+        let Some(target_index) = visible.iter().position(|candidate| candidate == target) else {
+            return;
+        };
+        let anchor = self.selection_anchor.as_ref()
+            .and_then(|anchor| visible.iter().position(|candidate| candidate == anchor))
+            .unwrap_or(target_index);
+        let (start, end) = if anchor <= target_index {
+            (anchor, target_index)
+        } else {
+            (target_index, anchor)
+        };
+        self.selected.extend(visible[start..=end].iter().cloned());
+        self.selection_anchor = Some(visible[anchor].clone());
     }
 
     pub fn deselect(&mut self, path: impl AsRef<Path>) {
@@ -116,6 +145,7 @@ impl FileViewState {
 
     pub fn clear_selection(&mut self) {
         self.selected.clear();
+        self.selection_anchor = None;
     }
 
     pub fn select_visible(&mut self) {
@@ -211,6 +241,30 @@ mod tests {
         state.clear_selection();
         state.select_visible();
         assert_eq!(state.selected_count(), 2);
+    }
+
+    #[test]
+    fn range_selection_tracks_paths_not_row_indices() {
+        let mut state = FileViewState::default();
+        state.set_entries(vec![entry("a", false), entry("b", false), entry("c", false), entry("d", false)]);
+        state.select("/tmp/b");
+        state.select_range_to("/tmp/d");
+        assert_eq!(state.selected_count(), 3);
+        state.set_sort(SortSpec { key: "name".into(), ascending: false, ..SortSpec::default() });
+        assert!(state.is_selected("/tmp/b"));
+        assert!(state.is_selected("/tmp/c"));
+        assert!(state.is_selected("/tmp/d"));
+        assert!(!state.is_selected("/tmp/a"));
+    }
+
+    #[test]
+    fn range_selection_uses_visible_entries_only() {
+        let mut state = FileViewState::default();
+        state.set_entries(vec![entry("a", false), entry(".hidden", true), entry("c", false)]);
+        state.select("/tmp/a");
+        state.select_range_to("/tmp/c");
+        assert_eq!(state.selected_count(), 2);
+        assert!(!state.is_selected("/tmp/.hidden"));
     }
 
     #[test]
