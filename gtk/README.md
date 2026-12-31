@@ -31,7 +31,7 @@ classification, smart filtering, and natural sorting.
 
 - libadwaita application window and GTK header bar
 - GNOME-style places sidebar and native libadwaita application window
-- folder navigation, back/forward/up, refresh, and editable location entry
+- folder navigation, back/forward/up, refresh, editable location entry, and a tab strip with new-tab and tab switching (Ctrl+T)
 - background directory scanning so slow folders do not block the GTK event loop
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
