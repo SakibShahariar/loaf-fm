@@ -414,9 +414,11 @@ fn build_ui(app: &adw::Application) {
                 let Some(name) = card.tooltip_text() else { continue };
                 card.set_visible(visible_paths.contains(&current.join(name.as_str())));
             }
-            let selected = nav.borrow().view.selected_paths().clone();
-            sync_list_selection(&list, &selected, &current);
-            sync_grid_selection(&grid, &selected, &current);
+            if query.trim().is_empty() {
+                let selected = nav.borrow().view.selected_paths().clone();
+                sync_list_selection(&list, &selected, &current);
+                sync_grid_selection(&grid, &selected, &current);
+            }
 
             let summary = if visible == 0 && total > 0 && !query.trim().is_empty() {
                 "No matching files".to_string()
