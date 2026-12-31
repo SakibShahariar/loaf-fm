@@ -193,19 +193,30 @@ fn build_ui(app: &adw::Application) {
     let icon_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     icon_spacer.set_size_request(24, -1);
     list_header.append(&icon_spacer);
-    let name_heading = gtk::Label::new(Some("Name"));
-    name_heading.set_xalign(0.0);
+    let name_heading = gtk::Button::with_label("Name");
     name_heading.set_hexpand(true);
+    name_heading.set_halign(gtk::Align::Fill);
+    name_heading.add_css_class("flat");
     name_heading.add_css_class("dim-label");
     name_heading.add_css_class("caption");
+    connect_sort_header(&name_heading, 0, &sort_by, &sort_direction);
     list_header.append(&name_heading);
-    for (heading, width, align) in [("Type", 90, 0.0), ("Modified", 125, 1.0), ("Size", 82, 1.0)] {
+    for (heading, width, align, sort_index) in [
+        ("Type", 90, 0.0, 3),
+        ("Modified", 125, 1.0, 1),
+        ("Size", 82, 1.0, 2),
+    ] {
+        let button = gtk::Button::new();
+        button.set_size_request(width, -1);
+        button.add_css_class("flat");
+        button.add_css_class("dim-label");
+        button.add_css_class("caption");
         let label = gtk::Label::new(Some(heading));
-        label.set_width_request(width);
         label.set_xalign(align);
-        label.add_css_class("dim-label");
-        label.add_css_class("caption");
-        list_header.append(&label);
+        label.set_hexpand(true);
+        button.set_child(Some(&label));
+        connect_sort_header(&button, sort_index, &sort_by, &sort_direction);
+        list_header.append(&button);
     }
     list_page.append(&list_header);
     list_page.append(&files_scroll);
@@ -966,6 +977,25 @@ fn sync_grid_selection(
             grid.select_child(card);
         }
     }
+}
+
+fn connect_sort_header(
+    button: &gtk::Button,
+    sort_index: u32,
+    sort_by: &gtk::DropDown,
+    sort_direction: &gtk::ToggleButton,
+) {
+    let sort_by = sort_by.clone();
+    let direction = sort_direction.clone();
+    button.set_tooltip_text(Some("Sort by this column"));
+    button.connect_clicked(move |_| {
+        if sort_by.selected() == sort_index {
+            direction.set_active(!direction.is_active());
+        } else {
+            sort_by.set_selected(sort_index);
+            direction.set_active(true);
+        }
+    });
 }
 
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
