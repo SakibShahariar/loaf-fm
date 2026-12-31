@@ -459,7 +459,7 @@ fn build_ui(app: &adw::Application) {
         let status_label = status.clone();
         let buttons_for_initial = tab_buttons.clone();
         initial_tab.connect_clicked(move |_| {
-            let target = {
+            let (target, restored_view) = {
                 let mut state = nav.borrow_mut();
                 let old = state.active_tab;
                 if old < state.tab_back.len() {
@@ -468,13 +468,15 @@ fn build_ui(app: &adw::Application) {
                 }
                 state.tab_views[old] = state.view.clone();
                 state.active_tab = 0;
-                state.view = state.tab_views.first().cloned().unwrap_or_default();
+                let restored_view = state.tab_views.first().cloned().unwrap_or_default();
                 state.back = state.tab_back.first().cloned().unwrap_or_default();
                 state.forward = state.tab_forward.first().cloned().unwrap_or_default();
-                state.tabs.first().cloned().unwrap_or_else(|| state.current.clone())
+                let target = state.tabs.first().cloned().unwrap_or_else(|| state.current.clone());
+                (target, restored_view)
             };
             set_active_tab_button(&buttons_for_initial, 0);
             navigate(&nav, &target, false);
+            nav.borrow_mut().view = restored_view;
             location_entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &location_entry, &status_label);
         });
@@ -512,7 +514,7 @@ fn build_ui(app: &adw::Application) {
             let status_for_button = status_label.clone();
             let buttons_for_button = buttons.clone();
             button.connect_clicked(move |_| {
-                let target = {
+                let (target, restored_view) = {
                     let mut state = nav_for_button.borrow_mut();
                     let old = state.active_tab;
                     if old < state.tab_back.len() {
@@ -521,13 +523,15 @@ fn build_ui(app: &adw::Application) {
                     }
                     state.tab_views[old] = state.view.clone();
                     state.active_tab = index;
-                    state.view = state.tab_views.get(index).cloned().unwrap_or_default();
+                    let restored_view = state.tab_views.get(index).cloned().unwrap_or_default();
                     state.back = state.tab_back.get(index).cloned().unwrap_or_default();
                     state.forward = state.tab_forward.get(index).cloned().unwrap_or_default();
-                    state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone())
+                    let target = state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone());
+                    (target, restored_view)
                 };
                 set_active_tab_button(&buttons_for_button, index);
                 navigate(&nav_for_button, &target, false);
+                nav_for_button.borrow_mut().view = restored_view;
                 location_for_button.set_text(&target.to_string_lossy());
                 populate_files(&list_for_button, &target, &nav_for_button, &location_for_button, &status_for_button);
             });
