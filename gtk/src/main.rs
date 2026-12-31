@@ -1,8 +1,11 @@
 use adw::prelude::*;
 use gtk::prelude::*;
 use std::cell::RefCell;
-use std::fs;
 use std::path::{Path, PathBuf};
+
+// Reuse Loaf's existing, UI-independent directory scanner and file classifier.
+#[path = "../../src/listing.rs"]
+mod listing;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -244,25 +247,27 @@ fn populate_files(
         list.remove(&child);
     }
 
-    let entries = match fs::read_dir(directory) {
+    let mut items = match listing::scan(directory, &|| false) {
         Ok(entries) => entries,
         Err(error) => {
             status.set_text(&format!("Cannot read folder: {error}"));
             return;
         }
     };
-
-    let mut items: Vec<_> = entries.flatten().collect();
-    items.sort_by_key(|entry| {
-        let path = entry.path();
-        (!path.is_dir(), entry.file_name().to_string_lossy().to_lowercase())
+    // Match the existing file manager's natural ordering and hide dotfiles by default.
+    items.retain(|entry| !entry.is_hidden);
+    items.sort_by(|a, b| {
+        a.is_dir
+            .cmp(&b.is_dir)
+            .reverse()
+            .then_with(|| listing::natural_cmp(&a.name_lower, &b.name_lower))
     });
 
     let mut count = 0usize;
     for entry in items {
-        let path = entry.path();
-        let is_dir = path.is_dir();
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = PathBuf::from(&entry.path);
+        let is_dir = entry.is_dir;
+        let name = entry.name.clone();
 
         let row = gtk::ListBoxRow::new();
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -271,8 +276,7 @@ fn populate_files(
         line.set_margin_start(12);
         line.set_margin_end(12);
 
-        let icon = if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" };
-        let image = gtk::Image::from_icon_name(icon);
+        let image = gtk::Image::from_icon_name(entry.system_icon);
         image.set_pixel_size(24);
         let label = gtk::Label::new(Some(&name));
         label.set_xalign(0.0);
@@ -282,11 +286,9 @@ fn populate_files(
         line.append(&label);
 
         if !is_dir {
-            if let Ok(metadata) = entry.metadata() {
-                let size = gtk::Label::new(Some(&format_size(metadata.len())));
-                size.add_css_class("dim-label");
-                line.append(&size);
-            }
+            let size = gtk::Label::new(Some(&format_size(entry.size)));
+            size.add_css_class("dim-label");
+            line.append(&size);
         }
 
         let open_button = gtk::Button::new();
