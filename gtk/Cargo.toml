@@ -8,4 +8,4 @@ description = "Native GTK4/libadwaita frontend prototype for Loaf"
 [dependencies]
 gtk = { package = "gtk4", version = "0.10" }
 adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
-libc = "0.2"
+loaf-core = { path = "../crates/loaf-core" }
