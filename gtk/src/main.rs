@@ -1159,7 +1159,8 @@ fn build_ui(app: &adw::Application) {
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
                 state.tab_views.push(inherited_view);
-                let secondary_snapshot = state.tab_secondary[state.active_tab].clone();
+                let secondary_snapshot = SecondarySnapshot::from_navigation(&secondary.borrow());
+                state.tab_secondary[state.active_tab] = secondary_snapshot.clone();
                 state.tab_secondary.push(secondary_snapshot);
                 state.tab_ids.push(tab_id);
                 state.active_tab = state.tabs.len() - 1;
