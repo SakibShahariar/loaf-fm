@@ -420,7 +420,10 @@ fn build_ui(app: &adw::Application) {
                 sync_grid_selection(&grid, &selected, &current);
             }
 
-            let summary = if total == 0 {
+            let selected_count = nav.borrow().view.selected_count();
+            let summary = if selected_count > 0 {
+                format!("{selected_count} selected")
+            } else if total == 0 {
                 "This folder is empty".to_string()
             } else if visible == 0 && total > 0 && !query.trim().is_empty() {
                 "No matching files".to_string()
@@ -1142,7 +1145,10 @@ fn render_files(
         }
     }
 
-    let summary = if total == 0 {
+    let selected_count = nav.borrow().view.selected_count();
+    let summary = if selected_count > 0 {
+        format!("{selected_count} selected")
+    } else if total == 0 {
         "This folder is empty".to_string()
     } else if count == 0 && total > 0 && filter_active {
         "No matching files".to_string()
