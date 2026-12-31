@@ -632,6 +632,7 @@ fn build_ui(app: &adw::Application) {
         let refresh = refresh_view.clone();
         let list = file_list.clone();
         let grid = file_grid.clone();
+        let parent_window = window.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::l {
@@ -662,6 +663,19 @@ fn build_ui(app: &adw::Application) {
                 list.unselect_all();
                 grid.unselect_all();
                 gtk::glib::Propagation::Stop
+            } else if key == gtk::gdk::Key::space {
+                let target = {
+                    let state = nav.borrow();
+                    state.view.visible_entries()
+                        .find(|entry| state.view.selected_paths().contains(Path::new(&entry.path)))
+                        .map(|entry| PathBuf::from(&entry.path))
+                };
+                if let Some(path) = target {
+                    show_quick_look(&parent_window, &path);
+                    gtk::glib::Propagation::Stop
+                } else {
+                    gtk::glib::Propagation::Proceed
+                }
             } else if key == gtk::gdk::Key::F5 {
                 refresh();
                 gtk::glib::Propagation::Stop
@@ -685,6 +699,112 @@ fn build_ui(app: &adw::Application) {
     window.present();
 }
 
+
+fn show_quick_look(parent: &gtk::Window, path: &Path) {
+    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("Preview");
+    let preview = gtk::Window::builder()
+        .title(name)
+        .transient_for(parent)
+        .default_width(760)
+        .default_height(560)
+        .build();
+
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let header = gtk::HeaderBar::new();
+    let close = gtk::Button::from_icon_name("window-close-symbolic");
+    close.set_tooltip_text(Some("Close preview"));
+    {
+        let preview = preview.clone();
+        close.connect_clicked(move |_| preview.close());
+    }
+    header.pack_end(&close);
+    root.append(&header);
+
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    body.set_margin_top(18);
+    body.set_margin_bottom(18);
+    body.set_margin_start(18);
+    body.set_margin_end(18);
+    body.set_vexpand(true);
+
+    let ext = listing::extension(name);
+    let image_file = matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
+    );
+    if image_file {
+        let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
+        picture.set_can_shrink(true);
+        picture.set_keep_aspect_ratio(true);
+        picture.set_hexpand(true);
+        picture.set_vexpand(true);
+        picture.set_halign(gtk::Align::Fill);
+        picture.set_valign(gtk::Align::Fill);
+        body.append(&picture);
+    } else {
+        let text_file = matches!(
+            ext.as_str(),
+            "txt" | "md" | "markdown" | "rs" | "toml" | "json" | "yaml" | "yml"
+                | "xml" | "css" | "js" | "ts" | "py" | "sh" | "log" | "csv"
+                | "ini" | "conf" | "html" | "c" | "cpp" | "h" | "hpp"
+        );
+        let metadata = std::fs::metadata(path).ok();
+        if text_file && metadata.as_ref().is_some_and(|meta| meta.len() <= 1024 * 1024) {
+            match std::fs::read_to_string(path) {
+                Ok(contents) => {
+                    let text = gtk::TextView::new();
+                    text.set_editable(false);
+                    text.set_cursor_visible(false);
+                    text.set_monospace(true);
+                    text.set_wrap_mode(gtk::WrapMode::WordChar);
+                    text.buffer().set_text(&contents);
+                    let scroll = gtk::ScrolledWindow::builder()
+                        .hexpand(true)
+                        .vexpand(true)
+                        .child(&text)
+                        .build();
+                    body.append(&scroll);
+                }
+                Err(_) => append_quick_look_fallback(&body, path, "Text preview is unavailable"),
+            }
+        } else {
+            let message = if path.is_dir() {
+                "Folder preview"
+            } else if text_file {
+                "Text preview is limited to files up to 1 MiB"
+            } else {
+                "No inline preview is available for this file type"
+            };
+            append_quick_look_fallback(&body, path, message);
+        }
+    }
+
+    root.append(&body);
+    preview.set_child(Some(&root));
+    preview.present();
+}
+
+fn append_quick_look_fallback(body: &gtk::Box, path: &Path, message: &str) {
+    let icon_name = if path.is_dir() { "folder-symbolic" } else { "text-x-generic-symbolic" };
+    let icon = gtk::Image::from_icon_name(icon_name);
+    icon.set_pixel_size(64);
+    icon.add_css_class("dim-label");
+    icon.set_halign(gtk::Align::Center);
+    let title = gtk::Label::new(Some(
+        path.file_name().and_then(|value| value.to_str()).unwrap_or("Item"),
+    ));
+    title.add_css_class("title-2");
+    title.set_wrap(true);
+    title.set_justify(gtk::Justification::Center);
+    let detail = gtk::Label::new(Some(message));
+    detail.add_css_class("dim-label");
+    detail.set_wrap(true);
+    detail.set_justify(gtk::Justification::Center);
+    body.set_valign(gtk::Align::Center);
+    body.append(&icon);
+    body.append(&title);
+    body.append(&detail);
+}
 
 fn sync_list_selection(
     list: &gtk::ListBox,
