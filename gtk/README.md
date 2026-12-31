@@ -31,7 +31,7 @@ classification, smart filtering, and natural sorting.
 
 - libadwaita application window and GTK header bar
 - GNOME-style places sidebar and native libadwaita application window
-- folder navigation, back/forward/up, refresh, editable location entry, and a tab strip with new-tab and tab switching (Ctrl+T); each tab retains its own folder and back/forward history
+- folder navigation, back/forward/up, refresh, editable location entry, and a tab strip with new-tab and tab switching (Ctrl+T); each tab retains its own folder, back/forward history, selection, search filter, visibility toggles, sort configuration, and grid/list presentation
 - background directory scanning so slow folders do not block the GTK event loop
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
@@ -49,7 +49,7 @@ classification, smart filtering, and natural sorting.
 This remains an incremental port, not feature parity yet. The Qt application is
 the behavioral reference. The GTK grid/list surfaces now share path-based view
 state, but richer sort/group controls, persistent view preferences, drag/range
-selection polish, tabs/split panes, video/PDF previews, device workflows,
+selection polish, tab closing/reordering, split panes, video/PDF previews, device workflows,
 settings, and the advanced editor still need dedicated GTK implementations.
 The core crate will continue to absorb UI-independent services so both frontends
 can converge on the same tested behavior without changing the Qt frontend.
