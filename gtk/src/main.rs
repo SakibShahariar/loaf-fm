@@ -733,8 +733,12 @@ fn show_quick_look(parent: &gtk::Window, path: &Path) {
     let close = gtk::Button::from_icon_name("window-close-symbolic");
     close.set_tooltip_text(Some("Close preview"));
     {
-        let preview = preview.clone();
-        close.connect_clicked(move |_| preview.close());
+        let preview = preview.downgrade();
+        close.connect_clicked(move |_| {
+            if let Some(preview) = preview.upgrade() {
+                preview.close();
+            }
+        });
     }
     header.pack_end(&close);
     root.append(&header);
