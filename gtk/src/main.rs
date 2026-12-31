@@ -228,6 +228,32 @@ fn build_ui(app: &adw::Application) {
         });
     }
 
+
+    {
+        let nav = navigation.clone();
+        let location_entry = location.clone();
+        let list = file_list.clone();
+        let status_label = status.clone();
+        file_grid.connect_child_activated(move |_, child| {
+            let Some(name) = child.tooltip_text() else { return };
+            let current = nav.borrow().current.clone();
+            let target = current.join(name.as_str());
+            if target.is_dir() {
+                navigate(&nav, &target, true);
+                location_entry.set_text(&target.to_string_lossy());
+                populate_files(&list, &target, &nav, &location_entry, &status_label);
+            } else {
+                let uri = gtk::gio::File::for_path(&target).uri();
+                if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(
+                    &uri,
+                    None::<&gtk::gio::AppLaunchContext>,
+                ) {
+                    status_label.set_text(&format!("Could not open file: {error}"));
+                }
+            }
+        });
+    }
+
     let main_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main_area.append(&view_stack);
     main_area.append(&status);
@@ -272,6 +298,7 @@ fn build_ui(app: &adw::Application) {
         let status_label = status.clone();
         let search_entry = search.clone();
         let hidden_toggle = show_hidden.clone();
+        let grid = file_grid.clone();
         let apply = move || {
             let query = search_entry.text().to_string().to_lowercase();
             let reveal_hidden = hidden_toggle.is_active();
@@ -292,6 +319,18 @@ fn build_ui(app: &adw::Application) {
                 row.set_visible(matches);
                 if matches { visible += 1; }
             }
+            let mut grid_child = grid.first_child();
+            while let Some(widget) = grid_child {
+                grid_child = widget.next_sibling();
+                let Some(child) = widget.downcast_ref::<gtk::FlowBoxChild>() else { continue };
+                let hidden = child.widget_name() == "hidden-entry";
+                if hidden && !reveal_hidden {
+                    child.set_visible(false);
+                    continue;
+                }
+                let name = child.tooltip_text().map(|s| s.to_string()).unwrap_or_default();
+                child.set_visible(query.is_empty() || name.to_lowercase().contains(&query));
+            }
             let summary = if query.is_empty() {
                 format!("{visible} items")
             } else {
@@ -302,6 +341,29 @@ fn build_ui(app: &adw::Application) {
         let apply_search = apply.clone();
         search.connect_search_changed(move |_| apply_search());
         show_hidden.connect_toggled(move |_| apply());
+    }
+
+
+    {
+        let status_label = status.clone();
+        let nav = navigation.clone();
+        file_grid.connect_selected_children_changed(move |grid| {
+            let children = grid.selected_children();
+            let count = children.len();
+            {
+                let mut state = nav.borrow_mut();
+                state.view.clear_selection();
+                let current = state.current.clone();
+                for child in &children {
+                    if let Some(name) = child.tooltip_text() {
+                        state.view.select(current.join(name.as_str()));
+                    }
+                }
+            }
+            if count > 0 {
+                status_label.set_text(&format!("{count} selected"));
+            }
+        });
     }
 
     {
@@ -413,6 +475,7 @@ fn build_ui(app: &adw::Application) {
         let nav = navigation.clone();
         let refresh = refresh_view.clone();
         let list = file_list.clone();
+        let grid = file_grid.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::l {
@@ -427,9 +490,11 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::a {
                 list.select_all();
+                grid.select_all();
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::Escape {
                 list.unselect_all();
+                grid.unselect_all();
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::F5 {
                 refresh();
