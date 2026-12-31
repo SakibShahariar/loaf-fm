@@ -37,7 +37,7 @@ classification, smart filtering, and natural sorting.
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - separate responsive icon-card grid and detailed metadata list with fixed Name/Type/Modified/Size headings, switchable without rescanning the folder
 - live sorting by name, modification time, size, or type, with ascending/descending direction and first/last/mixed folder placement; sorting reuses in-memory entries rather than rescanning the directory
-- path-keyed selection state shared by both renderers; selection survives presentation switches, sorting changes, and refreshes for paths that still exist
+- path-keyed selection state shared by both renderers; selection survives presentation switches, filtering, sorting changes, and refreshes for paths that still exist
 - multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
 - single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
 - matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows
