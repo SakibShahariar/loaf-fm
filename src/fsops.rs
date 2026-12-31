@@ -1055,6 +1055,23 @@ mod tests {
     }
 
     #[test]
+    fn unique_name_avoiding_reserves_names_for_a_batch() {
+        let d = tmpdir("uniq-batch");
+        let mut reserved = std::collections::HashSet::new();
+
+        let first = unique_name_avoiding(&d, "same.txt", &|path| reserved.contains(path));
+        reserved.insert(first.clone());
+        let second = unique_name_avoiding(&d, "same.txt", &|path| reserved.contains(path));
+        reserved.insert(second.clone());
+        let third = unique_name_avoiding(&d, "same.txt", &|path| reserved.contains(path));
+
+        assert_eq!(first, d.join("same.txt"));
+        assert_eq!(second, d.join("same (2).txt"));
+        assert_eq!(third, d.join("same (3).txt"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn perm_policy_gates_by_fs_type() {
         // Longest prefix wins, and escaped mount paths are decoded like the
         // trash module does (`\040` is a space).
