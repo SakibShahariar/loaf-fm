@@ -48,7 +48,11 @@ fn build_ui(app: &adw::Application) {
         tabs: vec![home.clone()],
         tab_back: vec![Vec::new()],
         tab_forward: vec![Vec::new()],
-        tab_views: vec![FileViewState::default()],
+        tab_views: vec![{
+            let mut view = FileViewState::default();
+            view.set_presentation(Presentation::List);
+            view
+        }],
         active_tab: 0,
         ..Default::default()
     }));
@@ -1190,6 +1194,8 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.tabs.push(path.to_path_buf());
         state.tab_back.push(Vec::new());
         state.tab_forward.push(Vec::new());
+        state.tab_views.push(state.view.clone());
+        state.tab_labels.push(gtk::Label::new(Some(&tab_title(path))));
         state.active_tab = 0;
     }
     let active = state.active_tab;
