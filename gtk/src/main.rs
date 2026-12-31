@@ -182,13 +182,16 @@ fn build_ui(app: &adw::Application) {
             while let Some(widget) = child {
                 child = widget.next_sibling();
                 let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() else { continue };
-                total += 1;
                 let hidden = row.widget_name() == "hidden-entry";
+                if hidden && !reveal_hidden { 
+                    row.set_visible(false);
+                    continue;
+                }
+                total += 1;
                 let name = row.tooltip_text().map(|s| s.to_string()).unwrap_or_default();
                 let matches = query.is_empty() || name.to_lowercase().contains(&query);
-                let show = (!hidden || reveal_hidden) && matches;
-                row.set_visible(show);
-                if show { visible += 1; }
+                row.set_visible(matches);
+                if matches { visible += 1; }
             }
             let summary = if query.is_empty() {
                 format!("{visible} items")
@@ -208,6 +211,14 @@ fn build_ui(app: &adw::Application) {
             let count = list.selected_rows().len();
             if count > 0 {
                 status_label.set_text(&format!("{count} selected"));
+            } else {
+                let mut visible = 0usize;
+                let mut child = list.first_child();
+                while let Some(widget) = child {
+                    child = widget.next_sibling();
+                    if widget.is_visible() { visible += 1; }
+                }
+                status_label.set_text(&format!("{visible} items"));
             }
         });
     }
@@ -288,6 +299,7 @@ fn build_ui(app: &adw::Application) {
         let hidden_toggle = show_hidden.clone();
         let nav = navigation.clone();
         let refresh = refresh_view.clone();
+        let list = file_list.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::l {
@@ -299,6 +311,12 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::h {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
+                gtk::glib::Propagation::Stop
+            } else if control && key == gtk::gdk::Key::a {
+                list.select_all();
+                gtk::glib::Propagation::Stop
+            } else if key == gtk::gdk::Key::Escape {
+                list.unselect_all();
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::F5 {
                 refresh();
