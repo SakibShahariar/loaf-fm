@@ -1167,7 +1167,8 @@ fn build_ui(app: &adw::Application) {
                 state.tab_forward.push(Vec::new());
                 state.tab_views.push(inherited_view);
                 let secondary_snapshot = SecondarySnapshot::from_navigation(&secondary.borrow());
-                state.tab_secondary[state.active_tab] = secondary_snapshot.clone();
+                let active_index = state.active_tab;
+                state.tab_secondary[active_index] = secondary_snapshot.clone();
                 state.tab_secondary.push(secondary_snapshot);
                 state.tab_ids.push(tab_id);
                 state.active_tab = state.tabs.len() - 1;
@@ -2951,7 +2952,7 @@ fn transfer_between_panes(
         let measured = loaf_core::fsops::measure_detailed(&sources, &worker_monitor);
         let total_bytes = measured.bytes;
         let _ = sender.send(("measured", total_bytes, measured.count, 0usize, 0usize, skipped, None::<String>));
-        if worker_monitor.cancelled() {
+        if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
             let _ = sender.send(("cancelled", total_bytes, measured.count, 0, 0, skipped, None));
             return;
         }
@@ -2960,7 +2961,7 @@ fn transfer_between_panes(
         let mut failed = 0usize;
         let mut first_error = None;
         for (source, destination) in transfers {
-            if worker_monitor.cancelled() {
+            if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
                 break;
             }
             let result = if is_move {
@@ -2970,7 +2971,7 @@ fn transfer_between_panes(
             };
             match result {
                 Ok(()) => completed += 1,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted && worker_monitor.cancelled() => break,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted && loaf_core::fsops::Monitor::cancelled(&worker_monitor) => break,
                 Err(error) => {
                     failed += 1;
                     if first_error.is_none() {
@@ -2979,7 +2980,7 @@ fn transfer_between_panes(
                 }
             }
         }
-        let outcome = if worker_monitor.cancelled() { "cancelled" } else { "finished" };
+        let outcome = if loaf_core::fsops::Monitor::cancelled(&worker_monitor) { "cancelled" } else { "finished" };
         let _ = sender.send((outcome, total_bytes, measured.count, completed, failed, skipped, first_error));
     });
 
