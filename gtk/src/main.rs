@@ -164,8 +164,16 @@ fn build_ui(app: &adw::Application) {
         let location_entry = location.clone();
         let status_label = status.clone();
         let search_entry = search.clone();
+        let back = back_button.clone();
+        let forward = forward_button.clone();
+        let up = up_button.clone();
         move || {
-            let current = nav.borrow().current.clone();
+            let state = nav.borrow();
+            let current = state.current.clone();
+            back.set_sensitive(!state.back.is_empty());
+            forward.set_sensitive(!state.forward.is_empty());
+            up.set_sensitive(current.parent().is_some());
+            drop(state);
             location_entry.set_text(&current.to_string_lossy());
             search_entry.set_text("");
             populate_files(&list, &current, &nav, &location_entry, &status_label);
@@ -290,6 +298,8 @@ fn build_ui(app: &adw::Application) {
             if path.is_dir() {
                 navigate(&nav, &path, true);
                 refresh();
+            } else {
+                status.set_text("That folder does not exist or cannot be opened");
             }
         });
     }
