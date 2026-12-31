@@ -440,8 +440,27 @@ fn render_files(
         line.append(&image);
         line.append(&label);
 
+        let kind = gtk::Label::new(Some(entry.category));
+        kind.set_width_request(90);
+        kind.set_xalign(0.0);
+        kind.add_css_class("dim-label");
+        line.append(&kind);
+
+        let modified = gtk::glib::DateTime::from_unix_local(entry.modified)
+            .ok()
+            .and_then(|date| date.format("%x %H:%M").ok())
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let modified_label = gtk::Label::new(Some(&modified));
+        modified_label.set_width_request(125);
+        modified_label.set_xalign(1.0);
+        modified_label.add_css_class("dim-label");
+        line.append(&modified_label);
+
         if !is_dir {
             let size = gtk::Label::new(Some(&format_size(entry.size)));
+            size.set_width_request(82);
+            size.set_xalign(1.0);
             size.add_css_class("dim-label");
             line.append(&size);
         }
