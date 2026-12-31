@@ -585,6 +585,11 @@ fn build_ui(app: &adw::Application) {
         let status_label = secondary_status.clone();
         secondary_match.connect_clicked(move |_| {
             let path = primary.borrow().current.clone();
+            {
+                let mut state = nav.borrow_mut();
+                state.back.clear();
+                state.forward.clear();
+            }
             navigate(&nav, &path, false);
             entry.set_text(&path.to_string_lossy());
             populate_files(&list, &path, &nav, &entry, &status_label);
