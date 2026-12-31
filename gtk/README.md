@@ -22,16 +22,21 @@ cargo run --manifest-path gtk/Cargo.toml
 
 ## Current scope
 
-The first milestone is a native GTK file-browser shell. It already reuses the existing\n\`src/listing.rs\` scanner and file classifier rather than duplicating basic filesystem\nclassification in the new frontend:
+The first milestone is a native GTK file-browser shell. It uses the new
+`crates/loaf-core` package, which currently exposes the existing production
+directory scanner and file classifier from `src/listing.rs`. This avoids
+maintaining a second implementation of file classification and natural sorting.
 
 - libadwaita application window and GTK header bar
 - places sidebar
 - folder navigation, back/forward/up, refresh, and location entry
 - directory listing with folders sorted before files
+- existing Loaf file classification, system icon names, and file sizes
 - open files with the desktop's default application
 
-This is a UI prototype, not feature parity. It currently uses the standard
-library for directory enumeration and does not yet call Loaf's Rust backend.
-The next architectural milestone is extracting UI-independent application
-services from the Qt-specific `cxx-qt` bridge so both frontends can share
-file operations, metadata, devices, and other capabilities without linking Qt.
+This is an early UI milestone, not feature parity. The core crate is deliberately
+small: it also exposes the existing file-operation service, and will gain more
+UI-independent services incrementally. The next steps are to wire safe file
+operations into GTK, move the remaining reusable services behind the core crate,
+and remove Qt-specific dependencies from those shared services. Device handling,
+previews, settings, and the advanced editor remain future porting work.
