@@ -420,7 +420,9 @@ fn build_ui(app: &adw::Application) {
                 sync_grid_selection(&grid, &selected, &current);
             }
 
-            let summary = if visible == 0 && total > 0 && !query.trim().is_empty() {
+            let summary = if total == 0 {
+                "This folder is empty".to_string()
+            } else if visible == 0 && total > 0 && !query.trim().is_empty() {
                 "No matching files".to_string()
             } else if query.trim().is_empty() && visible == 0 && total > 0 {
                 "No visible items — try Show Hidden or Show Backups".to_string()
@@ -1140,7 +1142,9 @@ fn render_files(
         }
     }
 
-    let summary = if count == 0 && total > 0 && filter_active {
+    let summary = if total == 0 {
+        "This folder is empty".to_string()
+    } else if count == 0 && total > 0 && filter_active {
         "No matching files".to_string()
     } else if count == 0 && total > 0 {
         "No visible items — try Show Hidden or Show Backups".to_string()
