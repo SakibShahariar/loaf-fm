@@ -44,6 +44,21 @@ fn build_ui(app: &adw::Application) {
         .default_height(720)
         .build();
 
+    let file_card_css = gtk::CssProvider::new();
+    file_card_css.load_from_data(
+        "flowboxchild { border-radius: 12px; } \
+         .loaf-file-card { border: 1px solid transparent; } \
+         flowboxchild:hover .loaf-file-card { border-color: alpha(@accent_color, 0.45); } \
+         flowboxchild:selected .loaf-file-card { background-color: alpha(@accent_bg_color, 0.20); border-color: @accent_color; }"
+    );
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &file_card_css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::HeaderBar::new();
 
@@ -936,6 +951,7 @@ fn render_files(
             card.set_margin_start(8);
             card.set_margin_end(8);
             card.add_css_class("card");
+            card.add_css_class("loaf-file-card");
 
             let icon = gtk::Image::from_icon_name(entry.system_icon);
             icon.set_pixel_size(56);
