@@ -1053,11 +1053,33 @@ fn render_files(
             card.add_css_class("card");
             card.add_css_class("loaf-file-card");
 
-            let icon = gtk::Image::from_icon_name(entry.system_icon);
-            icon.set_pixel_size(56);
-            icon.set_halign(gtk::Align::Center);
-            icon.set_valign(gtk::Align::Center);
-            icon.set_vexpand(true);
+            // Match the Qt grid's thumbnail-first presentation for common
+            // raster images. Keep themed file icons for folders, videos,
+            // documents, and formats GTK's image loaders may not support.
+            let image_ext = listing::extension(&entry.name);
+            let supports_preview = !is_dir
+                && matches!(
+                    image_ext.as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
+                );
+            let icon_widget: gtk::Widget = if supports_preview {
+                let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
+                picture.set_size_request(76, 68);
+                picture.set_can_shrink(true);
+                picture.set_keep_aspect_ratio(true);
+                picture.set_halign(gtk::Align::Center);
+                picture.set_valign(gtk::Align::Center);
+                picture.set_vexpand(true);
+                picture.set_tooltip_text(Some("Image preview"));
+                picture.upcast()
+            } else {
+                let icon = gtk::Image::from_icon_name(entry.system_icon);
+                icon.set_pixel_size(56);
+                icon.set_halign(gtk::Align::Center);
+                icon.set_valign(gtk::Align::Center);
+                icon.set_vexpand(true);
+                icon.upcast()
+            };
 
             let title = gtk::Label::new(Some(&entry.name));
             title.set_xalign(0.5);
@@ -1079,7 +1101,7 @@ fn render_files(
             detail_label.set_xalign(0.5);
             detail_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
 
-            card.append(&icon);
+            card.append(&icon_widget);
             card.append(&title);
             card.append(&detail_label);
             if entry.is_symlink {
