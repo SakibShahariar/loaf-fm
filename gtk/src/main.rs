@@ -1676,6 +1676,7 @@ fn choose_transfer_destination(
             }
 
             let total = transfers.len();
+            let destination_is_current = nav.borrow().current == destination_dir;
             let worker_transfers = transfers;
             let (sender, receiver) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
@@ -1720,7 +1721,7 @@ fn choose_transfer_destination(
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
                 match receiver.try_recv() {
                     Ok((completed, failed, skipped, first_error)) => {
-                        if completed > 0 && is_move {
+                        if completed > 0 && (is_move || destination_is_current) {
                             let current = nav.borrow().current.clone();
                             populate_files(&list, &current, &nav, &location, &status);
                         }
