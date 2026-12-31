@@ -916,38 +916,48 @@ fn render_files(
         let gesture = gtk::GestureClick::new();
         gesture.set_button(3);
         gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let popover_for_gesture = popover.clone();
-        let list_for_gesture = list.clone();
-        let row_for_gesture = row.clone();
+        let popover_weak = popover.downgrade();
+        let list_weak = list.downgrade();
+        let row_weak = row.downgrade();
         gesture.connect_pressed(move |_, _, _, _| {
-            let already_selected = list_for_gesture.selected_rows().iter()
-                .any(|selected| selected == &row_for_gesture);
-            if !already_selected {
-                list_for_gesture.unselect_all();
-                list_for_gesture.select_row(Some(&row_for_gesture));
+            if let (Some(list), Some(row)) = (list_weak.upgrade(), row_weak.upgrade()) {
+                let already_selected = list.selected_rows().iter()
+                    .any(|selected| selected == &row);
+                if !already_selected {
+                    list.unselect_all();
+                    list.select_row(Some(&row));
+                }
             }
-            popover_for_gesture.popup();
+            if let Some(popover) = popover_weak.upgrade() {
+                popover.popup();
+            }
         });
         row.add_controller(gesture);
 
         let target = path.clone();
-        let nav_ref = nav.clone();
+        let nav_weak = Rc::downgrade(nav);
+        let list_weak = list.downgrade();
+        let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
         let location_ref = location.clone();
-        let list_ref = list.clone();
         let status_ref = status.clone();
+
         let rename_target = target.clone();
-        let rename_nav = nav_ref.clone();
-        let rename_list = list_ref.clone();
+        let rename_nav = nav_weak.clone();
+        let rename_list = list_weak.clone();
+        let rename_window = window_weak.clone();
         let rename_location = location_ref.clone();
         let rename_status = status_ref.clone();
-        let rename_window = list.root().and_downcast::<gtk::Window>();
         rename_button.connect_clicked(move |_| {
-            if let Some(window) = rename_window.as_ref() {
+            if let (Some(window), Some(nav), Some(list)) = (
+                rename_window.as_ref().and_then(|weak| weak.upgrade()),
+                rename_nav.upgrade(),
+                rename_list.upgrade(),
+            ) {
                 show_rename_dialog(
-                    window,
+                    &window,
                     &rename_target,
-                    &rename_nav,
-                    &rename_list,
+                    &nav,
+                    &list,
                     &rename_location,
                     &rename_status,
                 );
@@ -955,19 +965,23 @@ fn render_files(
         });
 
         let copy_target = target.clone();
-        let copy_nav = nav_ref.clone();
-        let copy_list = list_ref.clone();
+        let copy_nav = nav_weak.clone();
+        let copy_list = list_weak.clone();
+        let copy_window = window_weak.clone();
         let copy_location = location_ref.clone();
         let copy_status = status_ref.clone();
-        let copy_window = list.root().and_downcast::<gtk::Window>();
         copy_button.connect_clicked(move |_| {
-            if let Some(window) = copy_window.as_ref() {
+            if let (Some(window), Some(nav), Some(list)) = (
+                copy_window.as_ref().and_then(|weak| weak.upgrade()),
+                copy_nav.upgrade(),
+                copy_list.upgrade(),
+            ) {
                 choose_transfer_destination(
-                    window,
+                    &window,
                     &copy_target,
                     false,
-                    &copy_nav,
-                    &copy_list,
+                    &nav,
+                    &list,
                     &copy_location,
                     &copy_status,
                 );
@@ -975,41 +989,42 @@ fn render_files(
         });
 
         let move_target = target.clone();
-        let move_nav = nav_ref.clone();
-        let move_list = list_ref.clone();
+        let move_nav = nav_weak.clone();
+        let move_list = list_weak.clone();
+        let move_window = window_weak.clone();
         let move_location = location_ref.clone();
         let move_status = status_ref.clone();
-        let move_window = list.root().and_downcast::<gtk::Window>();
         move_button.connect_clicked(move |_| {
-            if let Some(window) = move_window.as_ref() {
+            if let (Some(window), Some(nav), Some(list)) = (
+                move_window.as_ref().and_then(|weak| weak.upgrade()),
+                move_nav.upgrade(),
+                move_list.upgrade(),
+            ) {
                 choose_transfer_destination(
-                    window,
+                    &window,
                     &move_target,
                     true,
-                    &move_nav,
-                    &move_list,
+                    &nav,
+                    &list,
                     &move_location,
                     &move_status,
                 );
             }
         });
 
-        let trash_target = target.clone();
-        let trash_nav = nav_ref.clone();
-        let trash_list = list_ref.clone();
-        let trash_location = location_ref.clone();
-        let trash_status = status_ref.clone();
+        let trash_target = target;
+        let trash_nav = nav_weak;
+        let trash_list = list_weak;
+        let trash_location = location_ref;
+        let trash_status = status_ref;
         trash_button.connect_clicked(move |_| {
+            let (Some(nav), Some(list)) = (trash_nav.upgrade(), trash_list.upgrade()) else {
+                return;
+            };
             match loaf_core::trash::trash(&trash_target) {
                 Ok(_) => {
-                    let current = trash_nav.borrow().current.clone();
-                    populate_files(
-                        &trash_list,
-                        &current,
-                        &trash_nav,
-                        &trash_location,
-                        &trash_status,
-                    );
+                    let current = nav.borrow().current.clone();
+                    populate_files(&list, &current, &nav, &trash_location, &trash_status);
                     trash_status.set_text("Moved to Trash");
                 }
                 Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
