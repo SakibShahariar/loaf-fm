@@ -756,30 +756,58 @@ fn trash_selected(
             vec![target.to_path_buf()]
         }
     };
-
     let total = targets.len();
-    let mut moved = 0usize;
-    let mut first_error = None;
-    for path in targets {
-        match loaf_core::trash::trash(&path) {
-            Ok(_) => moved += 1,
-            Err(error) if first_error.is_none() => first_error = Some(error.to_string()),
-            Err(_) => {}
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut moved = 0usize;
+        let mut failed = 0usize;
+        let mut first_error = None;
+        for path in targets {
+            match loaf_core::trash::trash(&path) {
+                Ok(_) => moved += 1,
+                Err(error) => {
+                    failed += 1;
+                    if first_error.is_none() {
+                        first_error = Some(format!("{}: {error}", path.display()));
+                    }
+                }
+            }
         }
-    }
+        let _ = sender.send((moved, failed, first_error));
+    });
 
-    if moved > 0 {
-        let current = nav.borrow().current.clone();
-        populate_files(list, &current, nav, location, status);
-    }
-    match (moved, first_error) {
-        (0, Some(error)) => status.set_text(&format!("Could not move to Trash: {error}")),
-        (count, Some(error)) => status.set_text(&format!(
-            "Moved {count} of {total} items to Trash; first error: {error}"
-        )),
-        (1, None) => status.set_text("Moved to Trash"),
-        (count, None) => status.set_text(&format!("Moved {count} items to Trash")),
-    }
+    status.set_text(&format!("Moving {total} item(s) to Trash…"));
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        match receiver.try_recv() {
+            Ok((moved, failed, first_error)) => {
+                if moved > 0 {
+                    let current = nav.borrow().current.clone();
+                    populate_files(&list, &current, &nav, &location, &status);
+                }
+                let summary = if failed == 0 {
+                    if moved == 1 { "Moved 1 item to Trash".to_string() }
+                    else { format!("Moved {moved} items to Trash") }
+                } else {
+                    format!("Moved {moved} of {total} items to Trash; {failed} failed")
+                };
+                if let Some(error) = first_error {
+                    status.set_text(&format!("{summary}. First error: {error}"));
+                } else {
+                    status.set_text(&summary);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("The Trash operation stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
