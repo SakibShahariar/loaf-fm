@@ -463,6 +463,7 @@ fn build_ui(app: &adw::Application) {
     let initial_tab = gtk::Button::new();
     let initial_tab_label = gtk::Label::new(Some("Home"));
     initial_tab.set_child(Some(&initial_tab_label));
+    initial_tab.set_tooltip_text(Some("Home · middle-click to close"));
     initial_tab.add_css_class("pill");
     initial_tab.add_css_class("suggested-action");
     tabs_box.prepend(&initial_tab);
@@ -505,6 +506,7 @@ fn build_ui(app: &adw::Application) {
             let button = gtk::Button::new();
             let tab_label = gtk::Label::new(Some(&tab_title(&target)));
             button.set_child(Some(&tab_label));
+            button.set_tooltip_text(Some("Middle-click to close tab"));
             button.add_css_class("pill");
             nav.borrow_mut().tab_labels.push(tab_label);
             let nav_for_button = nav.clone();
