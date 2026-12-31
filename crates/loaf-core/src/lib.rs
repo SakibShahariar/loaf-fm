@@ -1,0 +1,15 @@
+//! UI-independent services shared by the Qt and GTK frontends.
+//!
+//! The modules are initially included from the existing source tree so the
+//! GTK port can reuse the production implementations without maintaining
+//! copies. They can be moved into this crate incrementally as the Qt bridge
+//! is separated from application logic.
+
+#[path = "../../../src/message.rs"]
+pub mod message;
+
+#[path = "../../../src/listing.rs"]
+pub mod listing;
+
+#[path = "../../../src/fsops.rs"]
+pub mod fsops;
