@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
@@ -187,11 +187,12 @@ fn build_ui(app: &adw::Application) {
                 row.set_visible(show);
                 if show { visible += 1; }
             }
-            status_label.set_text(if query.is_empty() {
-                &format!("{visible} items")
+            let summary = if query.is_empty() {
+                format!("{visible} items")
             } else {
-                &format!("{visible} of {total} items")
-            });
+                format!("{visible} of {total} items")
+            };
+            status_label.set_text(&summary);
         };
         let apply_search = apply.clone();
         search.connect_search_changed(move |_| apply_search());
@@ -199,7 +200,6 @@ fn build_ui(app: &adw::Application) {
     }
 
     {
-        let list = file_list.clone();
         let status_label = status.clone();
         file_list.connect_selected_rows_changed(move |list| {
             let count = list.selected_rows().len();
