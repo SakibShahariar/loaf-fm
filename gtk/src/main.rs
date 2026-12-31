@@ -852,13 +852,16 @@ fn render_files(
         modified_label.add_css_class("dim-label");
         line.append(&modified_label);
 
-        if !is_dir {
-            let size = gtk::Label::new(Some(&format_size(entry.size)));
-            size.set_width_request(82);
-            size.set_xalign(1.0);
-            size.add_css_class("dim-label");
-            line.append(&size);
-        }
+        let size_text = if is_dir {
+            "—".to_string()
+        } else {
+            format_size(entry.size)
+        };
+        let size = gtk::Label::new(Some(&size_text));
+        size.set_width_request(82);
+        size.set_xalign(1.0);
+        size.add_css_class("dim-label");
+        line.append(&size);
 
         row.set_activatable(true);
         row.set_child(Some(&line));
