@@ -466,7 +466,8 @@ fn build_ui(app: &adw::Application) {
                 state.tabs.push(target.clone());
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
-                state.tab_views.push(state.view.clone());
+                let inherited_view = state.view.clone();
+                state.tab_views.push(inherited_view);
                 state.active_tab = state.tabs.len() - 1;
                 state.back.clear();
                 state.forward.clear();
