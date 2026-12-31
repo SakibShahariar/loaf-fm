@@ -1340,7 +1340,8 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.tabs.push(path.to_path_buf());
         state.tab_back.push(Vec::new());
         state.tab_forward.push(Vec::new());
-        state.tab_views.push(state.view.clone());
+        let initial_view = state.view.clone();
+        state.tab_views.push(initial_view);
         state.tab_labels.push(gtk::Label::new(Some(&tab_title(path))));
         state.tab_ids.push(state.next_tab_id);
         state.next_tab_id = state.next_tab_id.saturating_add(1);
