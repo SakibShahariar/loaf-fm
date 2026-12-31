@@ -564,6 +564,7 @@ fn build_ui(app: &adw::Application) {
         let location_entry = location.clone();
         let search_entry = search.clone();
         let hidden_toggle = show_hidden.clone();
+        let backup_toggle = show_backups.clone();
         let nav = navigation.clone();
         let refresh = refresh_view.clone();
         let list = file_list.clone();
@@ -576,6 +577,12 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::f {
                 search_entry.grab_focus();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && key == gtk::gdk::Key::h
+            {
+                backup_toggle.set_active(!backup_toggle.is_active());
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::h {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
