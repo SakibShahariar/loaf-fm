@@ -2855,7 +2855,6 @@ fn choose_transfer_destination(
                 &parent_window,
                 transfers,
                 is_move,
-                selected_count,
                 skipped,
                 move |completed, failed, skipped, was_cancelled, first_error| {
                     if completed > 0 && (is_move || destination_is_current) {
@@ -2919,7 +2918,6 @@ fn start_transfer_with_progress(
     parent: &gtk::Window,
     transfers: Vec<(PathBuf, PathBuf)>,
     is_move: bool,
-    selected_count: usize,
     skipped: usize,
     on_complete: impl Fn(usize, usize, usize, bool, Option<String>) + 'static,
 ) {
