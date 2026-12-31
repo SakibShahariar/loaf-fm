@@ -422,6 +422,8 @@ fn build_ui(app: &adw::Application) {
     secondary_swap.add_css_class("flat");
     let secondary_hidden = gtk::ToggleButton::with_label("Hidden");
     secondary_hidden.set_tooltip_text(Some("Show hidden files in the second pane"));
+    let secondary_backups = gtk::ToggleButton::with_label("Backups");
+    secondary_backups.set_tooltip_text(Some("Show editor backup files in the second pane"));
     let secondary_sort = gtk::DropDown::from_strings(&["Name", "Modified", "Size", "Type"]);
     secondary_sort.set_tooltip_text(Some("Sort the second pane by"));
     secondary_sort.set_selected(0);
@@ -442,6 +444,7 @@ fn build_ui(app: &adw::Application) {
     secondary_toolbar.append(&secondary_match);
     secondary_toolbar.append(&secondary_swap);
     secondary_toolbar.append(&secondary_hidden);
+    secondary_toolbar.append(&secondary_backups);
     secondary_toolbar.append(&secondary_sort);
     secondary_toolbar.append(&secondary_direction);
     let secondary_columns = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -701,10 +704,13 @@ fn build_ui(app: &adw::Application) {
         let list = secondary_list.clone();
         let entry = secondary_location.clone();
         let status_label = secondary_status.clone();
-        secondary_hidden.connect_toggled(move |button| {
+        let hidden = secondary_hidden.clone();
+        let backups = secondary_backups.clone();
+        let apply = move || {
             let items = {
                 let mut state = nav.borrow_mut();
-                state.view.set_show_hidden(button.is_active());
+                state.view.set_show_hidden(hidden.is_active());
+                state.view.set_show_backup(backups.is_active());
                 let visible: std::collections::HashSet<PathBuf> = state.view.visible_entries()
                     .map(|item| PathBuf::from(&item.path))
                     .collect();
@@ -717,7 +723,11 @@ fn build_ui(app: &adw::Application) {
                 state.view.entries().to_vec()
             };
             render_files(&list, items, &nav, &entry, &status_label);
-        });
+        };
+        let apply_hidden = apply.clone();
+        let apply_backups = apply.clone();
+        secondary_hidden.connect_toggled(move |_| apply_hidden());
+        secondary_backups.connect_toggled(move |_| apply_backups());
     }
     {
         let nav = secondary_nav.clone();
