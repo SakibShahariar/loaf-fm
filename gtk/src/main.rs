@@ -2856,6 +2856,36 @@ fn choose_transfer_destination(
     chooser.show();
 }
 
+#[derive(Clone)]
+struct GtkTransferMonitor {
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    bytes_done: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    current: std::sync::Arc<std::sync::Mutex<String>>,
+}
+impl GtkTransferMonitor {
+    fn new() -> Self {
+        Self {
+            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            bytes_done: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            current: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
+        }
+    }
+}
+impl loaf_core::fsops::Monitor for GtkTransferMonitor {
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn advance(&self, bytes: u64, current: &Path) {
+        self.bytes_done.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(mut value) = self.current.lock() {
+            *value = current.file_name()
+                .unwrap_or(current.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+}
+
 fn transfer_between_panes(
     source_nav: &Rc<RefCell<Navigation>>,
     target_nav: &Rc<RefCell<Navigation>>,
@@ -2899,8 +2929,6 @@ fn transfer_between_panes(
             skipped += 1;
             continue;
         };
-        // Reserve names across this whole batch. Two selected files with the
-        // same basename must not race for one destination.
         let destination = loaf_core::fsops::unique_name_avoiding(
             &destination_dir,
             name,
@@ -2915,20 +2943,34 @@ fn transfer_between_panes(
     }
 
     let total = transfers.len();
-    let worker_transfers = transfers;
+    let monitor = GtkTransferMonitor::new();
+    let worker_monitor = monitor.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let sources: Vec<PathBuf> = transfers.iter().map(|(source, _)| source.clone()).collect();
+        let measured = loaf_core::fsops::measure_detailed(&sources, &worker_monitor);
+        let total_bytes = measured.bytes;
+        let _ = sender.send(("measured", total_bytes, measured.count, 0usize, 0usize, skipped, None::<String>));
+        if worker_monitor.cancelled() {
+            let _ = sender.send(("cancelled", total_bytes, measured.count, 0, 0, skipped, None));
+            return;
+        }
+
         let mut completed = 0usize;
         let mut failed = 0usize;
         let mut first_error = None;
-        for (source, destination) in worker_transfers {
+        for (source, destination) in transfers {
+            if worker_monitor.cancelled() {
+                break;
+            }
             let result = if is_move {
-                loaf_core::fsops::move_path(&source, &destination, &loaf_core::fsops::Silent)
+                loaf_core::fsops::move_path(&source, &destination, &worker_monitor)
             } else {
-                loaf_core::fsops::copy_tree(&source, &destination, &loaf_core::fsops::Silent)
+                loaf_core::fsops::copy_tree(&source, &destination, &worker_monitor)
             };
             match result {
                 Ok(()) => completed += 1,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted && worker_monitor.cancelled() => break,
                 Err(error) => {
                     failed += 1;
                     if first_error.is_none() {
@@ -2937,14 +2979,51 @@ fn transfer_between_panes(
                 }
             }
         }
-        let _ = sender.send((completed, failed, skipped, first_error));
+        let outcome = if worker_monitor.cancelled() { "cancelled" } else { "finished" };
+        let _ = sender.send((outcome, total_bytes, measured.count, completed, failed, skipped, first_error));
     });
 
-    source_status.set_text(&format!(
-        "{} {total} item(s) to {}…",
+    let progress_window = gtk::Window::builder()
+        .title(if is_move { "Moving files" } else { "Copying files" })
+        .default_width(420)
+        .modal(true)
+        .deletable(false)
+        .build();
+    let progress_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    progress_box.set_margin_top(18);
+    progress_box.set_margin_bottom(18);
+    progress_box.set_margin_start(18);
+    progress_box.set_margin_end(18);
+    let progress_title = gtk::Label::new(Some(&format!(
+        "{} {total} item(s) to {}",
         if is_move { "Moving" } else { "Copying" },
         destination_dir.display()
-    ));
+    )));
+    progress_title.set_xalign(0.0);
+    progress_title.set_wrap(true);
+    let progress_detail = gtk::Label::new(Some("Preparing transfer…"));
+    progress_detail.set_xalign(0.0);
+    progress_detail.add_css_class("dim-label");
+    let progress_bar = gtk::ProgressBar::new();
+    progress_bar.set_show_text(true);
+    progress_bar.set_text(Some("Preparing…"));
+    let cancel_button = gtk::Button::with_label("Cancel");
+    cancel_button.set_halign(gtk::Align::End);
+    progress_box.append(&progress_title);
+    progress_box.append(&progress_detail);
+    progress_box.append(&progress_bar);
+    progress_box.append(&cancel_button);
+    progress_window.set_child(Some(&progress_box));
+    {
+        let cancelled = monitor.cancelled.clone();
+        cancel_button.connect_clicked(move |button| {
+            cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+            button.set_sensitive(false);
+            button.set_label("Cancelling…");
+        });
+    }
+    progress_window.present();
+
     let source_nav = source_nav.clone();
     let target_nav = target_nav.clone();
     let source_list = source_list.clone();
@@ -2953,9 +3032,46 @@ fn transfer_between_panes(
     let target_location = target_location.clone();
     let source_status = source_status.clone();
     let target_status = target_status.clone();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+    let bytes_done = monitor.bytes_done.clone();
+    let current = monitor.current.clone();
+    let cancelled = monitor.cancelled.clone();
+    let mut total_bytes = None::<u64>;
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(total) = total_bytes {
+            if total > 0 {
+                progress_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
+                progress_bar.set_text(Some(&format!(
+                    "{} / {}",
+                    format_size(done.min(total)),
+                    format_size(total)
+                )));
+            } else {
+                progress_bar.set_fraction(0.0);
+                progress_bar.set_text(Some("Processing files…"));
+            }
+            let name = current.lock().ok().map(|v| v.clone()).unwrap_or_default();
+            progress_detail.set_text(if name.is_empty() {
+                "Processing files…"
+            } else {
+                &format!("Current item: {name}")
+            });
+        }
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            progress_detail.set_text("Cancelling safely and cleaning up incomplete copies…");
+        }
         match receiver.try_recv() {
-            Ok((completed, failed, skipped, first_error)) => {
+            Ok(("measured", bytes, _count, _, _, _, _)) => {
+                total_bytes = Some(bytes);
+                progress_detail.set_text("Transfer in progress…");
+                if bytes == 0 {
+                    progress_bar.set_pulse_step(0.08);
+                    progress_bar.pulse();
+                    progress_bar.set_text(Some("Processing files…"));
+                }
+                gtk::glib::ControlFlow::Continue
+            }
+            Ok((outcome, _bytes, _count, completed, failed, skipped, first_error)) => {
                 if completed > 0 {
                     let target_path = target_nav.borrow().current.clone();
                     populate_files(&target_list, &target_path, &target_nav, &target_location, &target_status);
@@ -2965,7 +3081,9 @@ fn transfer_between_panes(
                     }
                 }
                 let verb = if is_move { "Moved" } else { "Copied" };
-                let summary = if failed == 0 && skipped == 0 {
+                let summary = if outcome == "cancelled" {
+                    format!("{verb} {completed} item(s) before cancellation; {failed} failed, {skipped} skipped")
+                } else if failed == 0 && skipped == 0 {
                     format!("{verb} {completed} item(s) to the other pane")
                 } else {
                     format!("{verb} {completed} of {selected_count} selected item(s); {failed} failed, {skipped} skipped")
@@ -2975,17 +3093,23 @@ fn transfer_between_panes(
                 } else {
                     source_status.set_text(&summary);
                 }
+                progress_window.close();
                 gtk::glib::ControlFlow::Break
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                if total_bytes == Some(0) {
+                    progress_bar.pulse();
+                }
+                gtk::glib::ControlFlow::Continue
+            }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 source_status.set_text("The file operation stopped unexpectedly");
+                progress_window.close();
                 gtk::glib::ControlFlow::Break
             }
         }
     });
 }
-
 fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
