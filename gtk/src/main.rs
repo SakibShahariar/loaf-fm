@@ -2747,6 +2747,7 @@ fn choose_transfer_destination(
     let list = list.clone();
     let location = location.clone();
     let status = status.clone();
+    let parent_window = (*parent).clone();
     chooser.connect_response(move |dialog, response| {
         if response == gtk::ResponseType::Accept {
             let Some(destination_dir) = dialog.file().and_then(|file| file.path()) else {
@@ -2784,10 +2785,9 @@ fn choose_transfer_destination(
             let list = list.clone();
             let location = location.clone();
             let status = status.clone();
-            let parent = parent.clone();
             let selected_count = sources.len();
             start_transfer_with_progress(
-                &parent,
+                &parent_window,
                 transfers,
                 is_move,
                 selected_count,
