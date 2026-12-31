@@ -467,6 +467,9 @@ fn build_ui(app: &adw::Application) {
         initial_tab.connect_clicked(move |_| {
             switch_tab_by_id(&nav, &buttons, 1, &refresh);
         });
+        add_tab_middle_click_close(
+            &initial_tab, navigation.clone(), tab_strip.clone(), tab_buttons.clone(), 1, refresh_view.clone(),
+        );
     }
     {
         let nav = navigation.clone();
@@ -502,6 +505,9 @@ fn build_ui(app: &adw::Application) {
             button.connect_clicked(move |_| {
                 switch_tab_by_id(&nav_for_button, &buttons_for_button, tab_id, &refresh_for_button);
             });
+            add_tab_middle_click_close(
+                &button, nav.clone(), strip.clone(), buttons.clone(), tab_id, refresh.clone(),
+            );
             strip.insert_child_after(&button, buttons.borrow().last());
             buttons.borrow_mut().push(button);
             set_active_tab_button(&buttons, index);
@@ -808,7 +814,10 @@ fn build_ui(app: &adw::Application) {
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::w {
-                close_active_tab(&nav, &tab_strip_shortcut, &close_buttons_shortcut, &close_refresh);
+                let active_id = nav.borrow().tab_ids.get(nav.borrow().active_tab).copied();
+                if let Some(tab_id) = active_id {
+                    close_tab_by_id(&nav, &tab_strip_shortcut, &close_buttons_shortcut, tab_id, &close_refresh);
+                }
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::t {
                 add_tab_shortcut.emit_clicked();
@@ -1242,42 +1251,87 @@ fn move_active_tab(
     set_active_tab_button(buttons, to);
 }
 
-fn close_active_tab<F: Fn()>(
+fn close_tab_by_id<F: Fn()>(
     nav: &Rc<RefCell<Navigation>>,
     strip: &gtk::Box,
     buttons: &Rc<RefCell<Vec<gtk::Button>>>,
+    tab_id: u64,
     refresh: &F,
 ) {
-    let (removed_index, index, target, restored_view) = {
+    let (removed_index, active_index, was_active, target, restored_view) = {
         let mut state = nav.borrow_mut();
         if state.tabs.len() <= 1 {
             return;
         }
-        let old = state.active_tab;
-        if old < state.tab_back.len() {
-            state.tab_back[old] = state.back.clone();
-            state.tab_forward[old] = state.forward.clone();
-            state.tab_views[old] = state.view.clone();
+        let Some(removed_index) = state.tab_ids.iter().position(|id| *id == tab_id) else {
+            return;
+        };
+        let old_active = state.active_tab;
+        if old_active < state.tab_back.len() {
+            state.tab_back[old_active] = state.back.clone();
+            state.tab_forward[old_active] = state.forward.clone();
+            state.tab_views[old_active] = state.view.clone();
         }
-        let removed = state.active_tab;
-        state.tabs.remove(removed);
-        state.tab_back.remove(removed);
-        state.tab_forward.remove(removed);
-        state.tab_views.remove(removed);
-        state.tab_labels.remove(removed);
-        state.tab_ids.remove(removed);
-        state.active_tab = removed.min(state.tabs.len() - 1);
-        let index = state.active_tab;
-        state.back = state.tab_back[index].clone();
-        state.forward = state.tab_forward[index].clone();
-        (removed, index, state.tabs[index].clone(), state.tab_views[index].clone())
+        let was_active = removed_index == old_active;
+        state.tabs.remove(removed_index);
+        state.tab_back.remove(removed_index);
+        state.tab_forward.remove(removed_index);
+        state.tab_views.remove(removed_index);
+        state.tab_labels.remove(removed_index);
+        state.tab_ids.remove(removed_index);
+        let active_index = if removed_index < old_active {
+            old_active - 1
+        } else if was_active {
+            removed_index.min(state.tabs.len() - 1)
+        } else {
+            old_active
+        };
+        state.active_tab = active_index;
+        if was_active {
+            state.back = state.tab_back[active_index].clone();
+            state.forward = state.tab_forward[active_index].clone();
+            (
+                removed_index,
+                active_index,
+                true,
+                state.tabs[active_index].clone(),
+                state.tab_views[active_index].clone(),
+            )
+        } else {
+            (
+                removed_index,
+                active_index,
+                false,
+                state.current.clone(),
+                state.view.clone(),
+            )
+        }
     };
+
     let removed_button = buttons.borrow_mut().remove(removed_index);
     strip.remove(&removed_button);
-    set_active_tab_button(buttons, index);
-    navigate(nav, &target, false);
-    nav.borrow_mut().view = restored_view;
-    refresh();
+    set_active_tab_button(buttons, active_index);
+    if was_active {
+        navigate(nav, &target, false);
+        nav.borrow_mut().view = restored_view;
+        refresh();
+    }
+}
+
+fn add_tab_middle_click_close<F: Fn() + 'static>(
+    button: &gtk::Button,
+    nav: Rc<RefCell<Navigation>>,
+    strip: gtk::Box,
+    buttons: Rc<RefCell<Vec<gtk::Button>>>,
+    tab_id: u64,
+    refresh: F,
+) {
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(2);
+    gesture.connect_pressed(move |_, _, _, _| {
+        close_tab_by_id(&nav, &strip, &buttons, tab_id, &refresh);
+    });
+    button.add_controller(gesture);
 }
 
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
