@@ -448,6 +448,14 @@ fn build_ui(app: &adw::Application) {
     tab_strip.set_margin_top(4);
     tab_strip.set_margin_bottom(6);
     let tab_buttons = Rc::new(RefCell::new(Vec::<gtk::Button>::new()));
+    let tabs_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .hexpand(true)
+        .build();
+    let tabs_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tabs_scroll.set_child(Some(&tabs_box));
+    tab_strip.append(&tabs_scroll);
     let add_tab = gtk::Button::with_label("+");
     add_tab.set_tooltip_text(Some("New tab (Ctrl+T)"));
     tab_strip.append(&add_tab);
@@ -457,7 +465,7 @@ fn build_ui(app: &adw::Application) {
     initial_tab.set_child(Some(&initial_tab_label));
     initial_tab.add_css_class("pill");
     initial_tab.add_css_class("suggested-action");
-    tab_strip.prepend(&initial_tab);
+    tabs_box.prepend(&initial_tab);
     tab_buttons.borrow_mut().push(initial_tab.clone());
     navigation.borrow_mut().tab_labels.push(initial_tab_label);
     {
@@ -468,12 +476,12 @@ fn build_ui(app: &adw::Application) {
             switch_tab_by_id(&nav, &buttons, 1, &refresh);
         });
         add_tab_middle_click_close(
-            &initial_tab, navigation.clone(), tab_strip.clone(), tab_buttons.clone(), 1, refresh_view.clone(),
+            &initial_tab, navigation.clone(), tabs_box.clone(), tab_buttons.clone(), 1, refresh_view.clone(),
         );
     }
     {
         let nav = navigation.clone();
-        let strip = tab_strip.clone();
+        let strip = tabs_box.clone();
         let buttons = tab_buttons.clone();
         let refresh = refresh_view.clone();
         add_tab.connect_clicked(move |_| {
@@ -806,7 +814,7 @@ fn build_ui(app: &adw::Application) {
         let parent_window = window.downgrade();
         let add_tab_shortcut = add_tab.clone();
         let tab_buttons_shortcut = tab_buttons.clone();
-        let tab_strip_shortcut = tab_strip.clone();
+        let tab_strip_shortcut = tabs_box.clone();
         let close_buttons_shortcut = tab_buttons.clone();
         let close_refresh = refresh_view.clone();
         let reorder_strip = tab_strip.clone();
