@@ -1184,10 +1184,19 @@ fn build_ui(app: &adw::Application) {
             button.add_css_class("pill");
             nav.borrow_mut().tab_labels.push(tab_label);
             let nav_for_button = nav.clone();
+            let secondary_for_button = secondary.clone();
             let buttons_for_button = buttons.clone();
             let refresh_for_button = refresh.clone();
+            let refresh_secondary_for_button = refresh_secondary.clone();
             button.connect_clicked(move |_| {
-                switch_tab_by_id(&nav_for_button, &secondary, &buttons_for_button, tab_id, &refresh_for_button, &refresh_secondary);
+                switch_tab_by_id(
+                    &nav_for_button,
+                    &secondary_for_button,
+                    &buttons_for_button,
+                    tab_id,
+                    &refresh_for_button,
+                    &refresh_secondary_for_button,
+                );
             });
             add_tab_middle_click_close(
                 &button, nav.clone(), secondary.clone(), strip.clone(), buttons.clone(), tab_id,
