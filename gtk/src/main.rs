@@ -706,11 +706,13 @@ fn build_ui(app: &adw::Application) {
         let status_label = secondary_status.clone();
         let hidden = secondary_hidden.clone();
         let backups = secondary_backups.clone();
+        let hidden_for_apply = hidden.clone();
+        let backups_for_apply = backups.clone();
         let apply = move || {
             let items = {
                 let mut state = nav.borrow_mut();
-                state.view.set_show_hidden(hidden.is_active());
-                state.view.set_show_backup(backups.is_active());
+                state.view.set_show_hidden(hidden_for_apply.is_active());
+                state.view.set_show_backup(backups_for_apply.is_active());
                 let visible: std::collections::HashSet<PathBuf> = state.view.visible_entries()
                     .map(|item| PathBuf::from(&item.path))
                     .collect();
