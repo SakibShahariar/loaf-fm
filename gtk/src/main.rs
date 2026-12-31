@@ -2,9 +2,7 @@ use adw::prelude::*;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-// Reuse Loaf's existing, UI-independent directory scanner and file classifier.
-#[path = "../../src/listing.rs"]
-mod listing;
+use loaf_core::listing;
 use std::rc::Rc;
 
 #[derive(Default)]
