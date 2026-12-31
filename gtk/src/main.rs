@@ -131,6 +131,7 @@ fn build_ui(app: &adw::Application) {
     let file_list = gtk::ListBox::new();
     file_list.add_css_class("boxed-list");
     file_list.set_selection_mode(gtk::SelectionMode::Multiple);
+    file_list.set_activate_on_single_click(false);
     files_scroll.set_child(Some(&file_list));
 
     let status = gtk::Label::new(None);
