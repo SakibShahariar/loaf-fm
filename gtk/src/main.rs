@@ -1050,6 +1050,7 @@ fn render_files(
 
         if let Some(grid) = grid.as_ref() {
             let placeholder = gtk::FlowBoxChild::new();
+            placeholder.set_sensitive(false);
             let label = gtk::Label::new(Some(message));
             label.add_css_class("dim-label");
             label.set_size_request(240, 120);
