@@ -643,11 +643,13 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control
                 && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
-                && key == gtk::gdk::Key::h
+                && (key == gtk::gdk::Key::h || key == gtk::gdk::Key::H)
             {
                 backup_toggle.set_active(!backup_toggle.is_active());
                 gtk::glib::Propagation::Stop
-            } else if control && key == gtk::gdk::Key::h {
+            } else if control
+                && (key == gtk::gdk::Key::h || key == gtk::gdk::Key::H)
+            {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::a {
