@@ -937,8 +937,6 @@ fn render_files(
 
         if let Some(grid) = grid.as_ref() {
             let grid_child = gtk::FlowBoxChild::new();
-            grid_child.set_selectable(false);
-            grid_child.set_activatable(false);
             let grid_empty = gtk::Box::new(gtk::Orientation::Vertical, 8);
             grid_empty.set_halign(gtk::Align::Center);
             grid_empty.set_valign(gtk::Align::Center);
