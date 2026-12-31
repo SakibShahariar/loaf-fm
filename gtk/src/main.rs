@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
-use loaf_core::view_state::FileViewState;
+use loaf_core::view_state::{FileViewState, Presentation};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -184,6 +184,7 @@ fn build_ui(app: &adw::Application) {
         let nav = navigation.clone();
         grid_view_button.connect_toggled(move |button| {
             if button.is_active() {
+                nav.borrow_mut().view.set_presentation(Presentation::Grid);
                 stack.set_visible_child_name("grid");
                 let state = nav.borrow();
                 let selected = state.view.selected_paths().clone();
@@ -199,6 +200,7 @@ fn build_ui(app: &adw::Application) {
         let nav = navigation.clone();
         list_view_button.connect_toggled(move |button| {
             if button.is_active() {
+                nav.borrow_mut().view.set_presentation(Presentation::List);
                 stack.set_visible_child_name("list");
                 let state = nav.borrow();
                 let selected = state.view.selected_paths().clone();
