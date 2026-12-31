@@ -884,8 +884,26 @@ fn render_files(
             title.set_ellipsize(gtk::pango::EllipsizeMode::End);
             title.set_max_width_chars(18);
 
+            let details = if is_dir {
+                "Folder".to_string()
+            } else {
+                format!("{} · {}", entry.category, format_size(entry.size))
+            };
+            let detail_label = gtk::Label::new(Some(&details));
+            detail_label.add_css_class("dim-label");
+            detail_label.add_css_class("caption");
+            detail_label.set_xalign(0.5);
+            detail_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
             card.append(&icon);
             card.append(&title);
+            card.append(&detail_label);
+            if entry.is_symlink {
+                let link_badge = gtk::Label::new(Some("Symbolic link"));
+                link_badge.add_css_class("dim-label");
+                link_badge.add_css_class("caption");
+                card.append(&link_badge);
+            }
             child.set_child(Some(&card));
             attach_grid_actions(&child, &path, nav, location, status, list);
             grid.insert(&child, -1);
