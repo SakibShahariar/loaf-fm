@@ -316,8 +316,7 @@ fn populate_files(
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let result = listing::scan(&worker_directory, &|| false).map(|mut items| {
-            // Keep the GTK prototype's default visibility and natural order.
-            items.retain(|entry| !entry.is_hidden);
+            // Keep directories first and preserve the same natural order as Qt.
             items.sort_by(|a, b| {
                 a.is_dir
                     .cmp(&b.is_dir)
