@@ -499,6 +499,7 @@ fn build_ui(app: &adw::Application) {
     pane_split.set_position(455);
     secondary_area.set_visible(false);
 
+    let tab_seed = Rc::new(RefCell::new(None::<PathBuf>));
     let split_initialized = Rc::new(Cell::new(false));
     {
         let primary_nav = navigation.clone();
@@ -753,8 +754,13 @@ fn build_ui(app: &adw::Application) {
         let list = secondary_list.clone();
         let entry = secondary_location.clone();
         let status_label = secondary_status.clone();
+        let seed = tab_seed.clone();
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::t {
+                *seed.borrow_mut() = Some(nav.borrow().current.clone());
+                return gtk::glib::Propagation::Proceed;
+            }
             if modifiers.contains(gtk::gdk::ModifierType::ALT_MASK) && key == gtk::gdk::Key::Up {
                 let parent = nav.borrow().current.parent().map(Path::to_path_buf);
                 if let Some(path) = parent {
@@ -947,8 +953,9 @@ fn build_ui(app: &adw::Application) {
         let strip = tabs_box.clone();
         let buttons = tab_buttons.clone();
         let refresh = refresh_view.clone();
+        let seed = tab_seed.clone();
         add_tab.connect_clicked(move |_| {
-            let target = nav.borrow().current.clone();
+            let target = seed.borrow_mut().take().unwrap_or_else(|| nav.borrow().current.clone());
             let (index, tab_id) = {
                 let mut state = nav.borrow_mut();
                 let tab_id = state.next_tab_id;
