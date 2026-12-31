@@ -671,7 +671,10 @@ fn build_ui(app: &adw::Application) {
                     let mut state = nav.borrow_mut();
                     state.current = path.clone();
                     let active = state.active_tab;
-                    if active < state.tabs.len() { state.tabs[active] = path; }
+                    if active < state.tabs.len() { state.tabs[active] = path.clone(); }
+                    if let Some(label) = state.tab_labels.get(active) {
+                        label.set_text(&tab_title(&path));
+                    }
                 }
                 refresh();
             }
@@ -692,7 +695,15 @@ fn build_ui(app: &adw::Application) {
                 }
             };
             if let Some(path) = target {
-                nav.borrow_mut().current = path;
+                {
+                    let mut state = nav.borrow_mut();
+                    state.current = path.clone();
+                    let active = state.active_tab;
+                    if active < state.tabs.len() { state.tabs[active] = path.clone(); }
+                    if let Some(label) = state.tab_labels.get(active) {
+                        label.set_text(&tab_title(&path));
+                    }
+                }
                 refresh();
             }
         });
@@ -1131,10 +1142,7 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.tab_forward.push(Vec::new());
         state.active_tab = 0;
     }
-    if state.tabs.is_empty() {
-        state.tabs.push(path.to_path_buf());
-        state.active_tab = 0;
-    } else if state.active_tab < state.tabs.len() {
+    if state.active_tab < state.tabs.len() {
         state.tabs[state.active_tab] = path.to_path_buf();
     }
     if remember && state.current != path {
