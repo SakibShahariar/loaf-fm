@@ -374,8 +374,13 @@ fn build_ui(app: &adw::Application) {
             let count = children.len();
             {
                 let mut state = nav.borrow_mut();
-                state.view.clear_selection();
                 let current = state.current.clone();
+                let visible_paths: Vec<PathBuf> = state.view.visible_entries()
+                    .map(|entry| PathBuf::from(&entry.path))
+                    .collect();
+                for path in visible_paths {
+                    state.view.deselect(path);
+                }
                 for child in &children {
                     if let Some(name) = child.tooltip_text() {
                         state.view.select(current.join(name.as_str()));
@@ -404,8 +409,13 @@ fn build_ui(app: &adw::Application) {
             let count = rows.len();
             {
                 let mut state = nav.borrow_mut();
-                state.view.clear_selection();
                 let current = state.current.clone();
+                let visible_paths: Vec<PathBuf> = state.view.visible_entries()
+                    .map(|entry| PathBuf::from(&entry.path))
+                    .collect();
+                for path in visible_paths {
+                    state.view.deselect(path);
+                }
                 for row in &rows {
                     if let Some(name) = row.tooltip_text() {
                         state.view.select(current.join(name.as_str()));
@@ -548,10 +558,12 @@ fn build_ui(app: &adw::Application) {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::a {
+                nav.borrow_mut().view.select_visible();
                 list.select_all();
                 grid.select_all();
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::Escape {
+                nav.borrow_mut().view.clear_selection();
                 list.unselect_all();
                 grid.unselect_all();
                 gtk::glib::Propagation::Stop
