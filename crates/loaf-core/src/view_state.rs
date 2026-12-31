@@ -79,8 +79,16 @@ impl FileViewState {
         self.show_hidden = show;
     }
 
+    pub fn show_hidden(&self) -> bool {
+        self.show_hidden
+    }
+
     pub fn set_show_backup(&mut self, show: bool) {
         self.show_backup = show;
+    }
+
+    pub fn show_backup(&self) -> bool {
+        self.show_backup
     }
 
     pub fn set_sort(&mut self, sort: SortSpec) {
