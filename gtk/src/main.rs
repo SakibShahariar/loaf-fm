@@ -449,6 +449,9 @@ fn build_ui(app: &adw::Application) {
     secondary_columns.set_margin_end(12);
     secondary_columns.set_margin_top(4);
     secondary_columns.set_margin_bottom(4);
+    let secondary_icon_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    secondary_icon_spacer.set_size_request(24, -1);
+    secondary_columns.append(&secondary_icon_spacer);
     let secondary_name_heading = gtk::Label::new(Some("Name"));
     secondary_name_heading.set_xalign(0.0);
     secondary_name_heading.set_hexpand(true);
