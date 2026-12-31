@@ -387,6 +387,14 @@ fn build_ui(app: &adw::Application) {
             }
             if count > 0 {
                 status_label.set_text(&format!("{count} selected"));
+            } else {
+                let mut visible = 0usize;
+                let mut child = grid.first_child();
+                while let Some(widget) = child {
+                    child = widget.next_sibling();
+                    if widget.is_visible() { visible += 1; }
+                }
+                status_label.set_text(&format!("{visible} items"));
             }
         });
     }
