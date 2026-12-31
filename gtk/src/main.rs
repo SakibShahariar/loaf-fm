@@ -465,9 +465,10 @@ fn build_ui(app: &adw::Application) {
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
         let initialized = split_initialized.clone();
+        let area = secondary_area.clone();
         split_toggle.connect_toggled(move |button| {
             let visible = button.is_active();
-            secondary_area.set_visible(visible);
+            area.set_visible(visible);
             if visible && !initialized.get() {
                 let path = primary_nav.borrow().current.clone();
                 {
