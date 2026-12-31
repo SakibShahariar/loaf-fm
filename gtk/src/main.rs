@@ -730,6 +730,11 @@ fn choose_transfer_destination(
         if response == gtk::ResponseType::Accept {
             let destination_dir = dialog.file().and_then(|file| file.path());
             if let Some(destination_dir) = destination_dir {
+                if is_move && source.parent() == Some(destination_dir.as_path()) {
+                    status.set_text("This item is already in that folder");
+                    dialog.destroy();
+                    return;
+                }
                 let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
                     status.set_text("Cannot transfer a file with an invalid name");
                     return;
