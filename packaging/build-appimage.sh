@@ -126,6 +126,11 @@ export LDAI_RUNTIME_FILE="$APPIMAGE_RUNTIME"
 export QML_SOURCES_PATHS="$DIR/qml"
 # The terminal imports QMLTermWidget from here, so the Qt plugin bundles it.
 export QML_MODULES_PATHS="$QMLTERMWIDGET${QML_MODULES_PATHS:+:$QML_MODULES_PATHS}"
+# linuxdeploy-plugin-qt does not include Wayland by default. Explicitly bundle
+# both Qt 6 Wayland client platform plugins and their supporting integrations.
+# The semicolon is the plugin's list separator (not shell whitespace).
+export EXTRA_QT_MODULES="waylandcompositor"
+export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
 export LDA_NO_COPY_COPYRIGHT_FILES=1
 if [ -z "${QMAKE:-}" ] && command -v qmake6 >/dev/null 2>&1; then
     QMAKE="$(command -v qmake6)"
