@@ -301,6 +301,9 @@ fn populate_files(
         menu.set_margin_bottom(6);
         menu.set_margin_start(6);
         menu.set_margin_end(6);
+        let rename_button = gtk::Button::with_label("Rename…");
+        rename_button.add_css_class("flat");
+        menu.append(&rename_button);
         let copy_button = gtk::Button::with_label("Copy to…");
         copy_button.add_css_class("flat");
         menu.append(&copy_button);
@@ -325,6 +328,25 @@ fn populate_files(
         let location_ref = location.clone();
         let list_ref = list.clone();
         let status_ref = status.clone();
+        let rename_target = target.clone();
+        let rename_nav = nav_ref.clone();
+        let rename_list = list_ref.clone();
+        let rename_location = location_ref.clone();
+        let rename_status = status_ref.clone();
+        let rename_window = list.root().and_downcast::<gtk::Window>();
+        rename_button.connect_clicked(move |_| {
+            if let Some(window) = rename_window.as_ref() {
+                show_rename_dialog(
+                    window,
+                    &rename_target,
+                    &rename_nav,
+                    &rename_list,
+                    &rename_location,
+                    &rename_status,
+                );
+            }
+        });
+
         let copy_target = target.clone();
         let copy_nav = nav_ref.clone();
         let copy_list = list_ref.clone();
@@ -407,6 +429,55 @@ fn populate_files(
     }
 
     status.set_text(&format!("{count} items"));
+}
+
+fn show_rename_dialog(
+    parent: &gtk::Window,
+    source: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let dialog = gtk::Dialog::with_buttons(
+        Some("Rename"),
+        Some(parent),
+        gtk::DialogFlags::MODAL,
+        &[("Cancel", gtk::ResponseType::Cancel), ("Rename", gtk::ResponseType::Accept)],
+    );
+    let entry = gtk::Entry::new();
+    let current_name = source.file_name().unwrap_or_default().to_string_lossy();
+    entry.set_text(&current_name);
+    entry.set_activates_default(true);
+    dialog.add_button("Rename", gtk::ResponseType::Accept).set_receives_default(true);
+    dialog.set_default_response(gtk::ResponseType::Accept);
+    dialog.content_area().append(&entry);
+    let source = source.to_path_buf();
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let new_name = entry.text();
+            let new_name = new_name.trim();
+            if new_name.is_empty() || new_name == "." || new_name == ".." || new_name.contains('/') {
+                status.set_text("Enter a valid file name");
+            } else if let Some(parent) = source.parent() {
+                let destination = parent.join(new_name);
+                match loaf_core::fsops::rename_noreplace(&source, &destination) {
+                    Ok(()) => {
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
+                        status.set_text("Renamed successfully");
+                    }
+                    Err(error) => status.set_text(&format!("Could not rename: {error}")),
+                }
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
 }
 
 fn choose_transfer_destination(
