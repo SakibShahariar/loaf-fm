@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
 use loaf_core::view_state::{FileViewState, Presentation};
-use loaf_core::listing::SortSpec;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -485,13 +484,14 @@ fn build_ui(app: &adw::Application) {
     {
         let nav = navigation.clone();
         let refresh = refresh_view.clone();
+        let status_label = status.clone();
         location.connect_activate(move |entry| {
             let path = PathBuf::from(entry.text().as_str());
             if path.is_dir() {
                 navigate(&nav, &path, true);
                 refresh();
             } else {
-                status.set_text("That folder does not exist or cannot be opened");
+                status_label.set_text("That folder does not exist or cannot be opened");
             }
         });
     }
