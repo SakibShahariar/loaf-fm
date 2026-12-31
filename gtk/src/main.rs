@@ -409,6 +409,9 @@ fn build_ui(app: &adw::Application) {
     let secondary_forward = icon_button("go-next-symbolic", "Second pane: go forward");
     let secondary_up = icon_button("go-up-symbolic", "Second pane: parent folder");
     let secondary_refresh = icon_button("view-refresh-symbolic", "Second pane: refresh");
+    let secondary_match = gtk::Button::with_label("Match");
+    secondary_match.set_tooltip_text(Some("Show the primary pane’s current folder here"));
+    secondary_match.add_css_class("flat");
     let secondary_location = gtk::Entry::builder()
         .hexpand(true)
         .placeholder_text("Second pane location")
@@ -419,6 +422,7 @@ fn build_ui(app: &adw::Application) {
     secondary_header.append(&secondary_up);
     secondary_header.append(&secondary_location);
     secondary_header.append(&secondary_refresh);
+    secondary_header.append(&secondary_match);
     let secondary_list_scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
@@ -571,13 +575,42 @@ fn build_ui(app: &adw::Application) {
         });
     }
     {
+        let primary = navigation.clone();
         let nav = secondary_nav.clone();
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
-        secondary_refresh.connect_clicked(move |_| {
-            let path = nav.borrow().current.clone();
+        secondary_match.connect_clicked(move |_| {
+            let path = primary.borrow().current.clone();
+            navigate(&nav, &path, false);
+            entry.set_text(&path.to_string_lossy());
             populate_files(&list, &path, &nav, &entry, &status_label);
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let status_label = secondary_status.clone();
+        secondary_list.connect_selected_rows_changed(move |list| {
+            let rows = list.selected_rows();
+            let count = rows.len();
+            {
+                let mut state = nav.borrow_mut();
+                let visible_paths: Vec<PathBuf> = state.view.visible_entries()
+                    .map(|entry| PathBuf::from(&entry.path))
+                    .collect();
+                for path in visible_paths {
+                    state.view.deselect(path);
+                }
+                let current = state.current.clone();
+                for row in &rows {
+                    if let Some(name) = row.tooltip_text() {
+                        state.view.select(current.join(name.as_str()));
+                    }
+                }
+            }
+            if count > 0 {
+                status_label.set_text(&format!("{count} selected"));
+            }
         });
     }
 
