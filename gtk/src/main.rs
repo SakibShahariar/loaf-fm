@@ -844,9 +844,25 @@ fn build_ui(app: &adw::Application) {
         let status_label = secondary_status.clone();
         let hidden_toggle = secondary_hidden.clone();
         let backup_toggle = secondary_backups.clone();
+        let copy_other = secondary_copy_other.clone();
+        let move_other = secondary_move_other.clone();
         let seed = tab_seed.clone();
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::c || key == gtk::gdk::Key::C)
+            {
+                copy_other.emit_clicked();
+                return gtk::glib::Propagation::Stop;
+            }
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::m || key == gtk::gdk::Key::M)
+            {
+                move_other.emit_clicked();
+                return gtk::glib::Propagation::Stop;
+            }
             if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::t {
                 let state = nav.borrow();
                 *seed.borrow_mut() = Some((state.current.clone(), state.view.clone()));
@@ -1399,6 +1415,8 @@ fn build_ui(app: &adw::Application) {
         let reorder_strip = tabs_box.clone();
         let reorder_buttons = tab_buttons.clone();
         let split_toggle_shortcut = split_toggle.clone();
+        let copy_other_shortcut = copy_other_pane.clone();
+        let move_other_shortcut = move_other_pane.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::w {
@@ -1438,6 +1456,18 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::f {
                 search_entry.grab_focus();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::c || key == gtk::gdk::Key::C)
+            {
+                copy_other_shortcut.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::m || key == gtk::gdk::Key::M)
+            {
+                move_other_shortcut.emit_clicked();
                 gtk::glib::Propagation::Stop
             } else if control
                 && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
