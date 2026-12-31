@@ -307,23 +307,64 @@ fn populate_files(
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
+    status.set_text("Loading…");
 
-    let mut items = match listing::scan(directory, &|| false) {
-        Ok(entries) => entries,
-        Err(error) => {
-            status.set_text(&format!("Cannot read folder: {error}"));
-            return;
-        }
-    };
-    // Match the existing file manager's natural ordering and hide dotfiles by default.
-    items.retain(|entry| !entry.is_hidden);
-    items.sort_by(|a, b| {
-        a.is_dir
-            .cmp(&b.is_dir)
-            .reverse()
-            .then_with(|| listing::natural_cmp(&a.name_lower, &b.name_lower))
+    // Scanning can touch slow network mounts. Keep filesystem work off the GTK
+    // thread and only construct widgets after the worker returns.
+    let directory = directory.to_path_buf();
+    let worker_directory = directory.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = listing::scan(&worker_directory, &|| false).map(|mut items| {
+            // Keep the GTK prototype's default visibility and natural order.
+            items.retain(|entry| !entry.is_hidden);
+            items.sort_by(|a, b| {
+                a.is_dir
+                    .cmp(&b.is_dir)
+                    .reverse()
+                    .then_with(|| listing::natural_cmp(&a.name_lower, &b.name_lower))
+            });
+            items
+        });
+        let _ = sender.send(result);
     });
 
+    let list = list.clone();
+    let nav = nav.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
+        match receiver.try_recv() {
+            Ok(Ok(items)) => {
+                // Ignore an old result if the user navigated elsewhere while
+                // the worker was scanning.
+                if nav.borrow().current == directory {
+                    render_files(&list, items, &nav, &location, &status);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                if nav.borrow().current == directory {
+                    status.set_text(&format!("Cannot read folder: {error}"));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Folder scan stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn render_files(
+    list: &gtk::ListBox,
+    items: Vec<listing::Entry>,
+    nav: &Rc<RefCell<Navigation>>,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
     let mut count = 0usize;
     for entry in items {
         let path = PathBuf::from(&entry.path);
@@ -599,6 +640,7 @@ fn choose_transfer_destination(
         }
     });
     chooser.show();
+}
 }
 
 fn format_size(bytes: u64) -> String {
