@@ -1165,6 +1165,13 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     if active < state.tabs.len() {
         state.tabs[active] = path.to_path_buf();
     }
+    if state.current != path {
+        // Selection is scoped to the directory being viewed. Keeping paths
+        // selected across navigation can make bulk actions target files from
+        // a previous folder (especially when switching tabs).
+        state.view.clear_selection();
+        state.view.set_filter("");
+    }
     if remember && state.current != path {
         let old = state.current.clone();
         state.back.push(old);
