@@ -9,6 +9,7 @@ on:
       - "src/listing.rs"
       - "src/fsops.rs"
       - "src/message.rs"
+      - "src/trash.rs"
       - ".github/workflows/gtk4.yml"
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - "src/listing.rs"
       - "src/fsops.rs"
       - "src/message.rs"
+      - "src/trash.rs"
       - ".github/workflows/gtk4.yml"
   workflow_dispatch:
 
