@@ -176,3 +176,40 @@ impl FileViewState {
     }
 }
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloned_tab_view_preserves_independent_presentation_settings() {
+        let mut original = FileViewState::default();
+        original.set_presentation(Presentation::List);
+        original.set_filter("Quarterly Report");
+        original.set_show_hidden(true);
+        original.set_show_backup(true);
+        original.set_sort(SortSpec {
+            key: "modified".into(),
+            ascending: false,
+            folders: "last".into(),
+            ..SortSpec::default()
+        });
+
+        let mut other_tab = original.clone();
+        original.set_filter("different folder query");
+        original.set_show_hidden(false);
+        original.set_presentation(Presentation::Grid);
+
+        assert_eq!(other_tab.presentation(), Presentation::List);
+        assert_eq!(other_tab.filter(), "quarterly report");
+        assert!(other_tab.show_hidden());
+        assert!(other_tab.show_backup());
+        assert_eq!(other_tab.sort().key, "modified");
+        assert!(!other_tab.sort().ascending);
+        assert_eq!(other_tab.sort().folders, "last");
+
+        other_tab.clear_selection();
+        assert_eq!(original.filter(), "different folder query");
+    }
+}
