@@ -814,7 +814,10 @@ fn build_ui(app: &adw::Application) {
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::w {
-                let active_id = nav.borrow().tab_ids.get(nav.borrow().active_tab).copied();
+                let active_id = {
+                    let state = nav.borrow();
+                    state.tab_ids.get(state.active_tab).copied()
+                };
                 if let Some(tab_id) = active_id {
                     close_tab_by_id(&nav, &tab_strip_shortcut, &close_buttons_shortcut, tab_id, &close_refresh);
                 }
