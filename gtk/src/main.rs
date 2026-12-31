@@ -494,6 +494,7 @@ fn render_files(
 ) {
     nav.borrow_mut().view.set_entries(items.clone());
     let items = nav.borrow().view.entries().to_vec();
+    let selected_paths = nav.borrow().view.selected_paths().clone();
     let total = items.len();
     let mut count = 0usize;
     for entry in items {
@@ -665,7 +666,7 @@ fn render_files(
                 Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
             }
         });
-        let restore_selection = nav.borrow().view.is_selected(&path);
+        let restore_selection = selected_paths.contains(&path);
         list.append(&row);
         if restore_selection {
             list.select_row(Some(&row));
