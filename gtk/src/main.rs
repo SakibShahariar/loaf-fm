@@ -390,6 +390,10 @@ fn build_ui(app: &adw::Application) {
             while let Some(widget) = child {
                 child = widget.next_sibling();
                 let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() else { continue };
+                if row.widget_name() == "empty-state" {
+                    row.set_visible(visible_paths.is_empty() && total > 0);
+                    continue;
+                }
                 let Some(name) = row.tooltip_text() else { continue };
                 let matches = visible_paths.contains(&current.join(name.as_str()));
                 row.set_visible(matches);
@@ -399,6 +403,10 @@ fn build_ui(app: &adw::Application) {
             while let Some(widget) = grid_child {
                 grid_child = widget.next_sibling();
                 let Some(card) = widget.downcast_ref::<gtk::FlowBoxChild>() else { continue };
+                if card.widget_name() == "empty-state" {
+                    card.set_visible(visible_paths.is_empty() && total > 0);
+                    continue;
+                }
                 let Some(name) = card.tooltip_text() else { continue };
                 card.set_visible(visible_paths.contains(&current.join(name.as_str())));
             }
@@ -1039,6 +1047,7 @@ fn render_files(
             "No visible files — try Show Hidden or Show Backups"
         };
         let row = gtk::ListBoxRow::new();
+        row.set_widget_name("empty-state");
         row.set_selectable(false);
         row.set_activatable(false);
         let label = gtk::Label::new(Some(message));
@@ -1050,6 +1059,7 @@ fn render_files(
 
         if let Some(grid) = grid.as_ref() {
             let placeholder = gtk::FlowBoxChild::new();
+            placeholder.set_widget_name("empty-state");
             placeholder.set_sensitive(false);
             let label = gtk::Label::new(Some(message));
             label.add_css_class("dim-label");
