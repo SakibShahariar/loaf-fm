@@ -618,6 +618,7 @@ fn build_ui(app: &adw::Application) {
             navigate(&nav, &target, true);
             entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &entry, &status_label);
+            list.grab_focus();
         });
     }
     {
@@ -643,6 +644,9 @@ fn build_ui(app: &adw::Application) {
             }
             if count > 0 {
                 status_label.set_text(&format!("{count} selected"));
+            } else {
+                let visible = nav.borrow().view.visible_entries().count();
+                status_label.set_text(&format!("{visible} items"));
             }
         });
     }
