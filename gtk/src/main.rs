@@ -886,7 +886,7 @@ fn render_files(
             card.append(&title);
             child.set_child(Some(&card));
             attach_grid_actions(&child, &path, nav, location, status, list);
-            grid.append(&child);
+            grid.insert(&child, -1);
             if restore_selection {
                 grid.select_child(&child);
             }
@@ -934,7 +934,7 @@ fn render_files(
             grid_empty.append(&grid_title);
             grid_empty.append(&grid_subtitle);
             grid_child.set_child(Some(&grid_empty));
-            grid.append(&grid_child);
+            grid.insert(&grid_child, -1);
         }
     }
 
