@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
@@ -58,6 +58,23 @@ fn build_ui(app: &adw::Application) {
     header.set_title_widget(Some(&location));
     header.pack_end(&refresh_button);
 
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text("Search this folder")
+        .hexpand(true)
+        .build();
+    search.set_width_request(220);
+
+    let show_hidden = gtk::ToggleButton::with_label("Show Hidden");
+    show_hidden.set_tooltip_text(Some("Show hidden files and folders"));
+
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_margin_start(12);
+    toolbar.set_margin_end(12);
+    toolbar.set_margin_top(8);
+    toolbar.set_margin_bottom(8);
+    toolbar.append(&search);
+    toolbar.append(&show_hidden);
+
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
     content.set_wide_handle(true);
     content.set_vexpand(true);
@@ -106,7 +123,7 @@ fn build_ui(app: &adw::Application) {
         .build();
     let file_list = gtk::ListBox::new();
     file_list.add_css_class("boxed-list");
-    file_list.set_selection_mode(gtk::SelectionMode::None);
+    file_list.set_selection_mode(gtk::SelectionMode::Multiple);
     files_scroll.set_child(Some(&file_list));
 
     let status = gtk::Label::new(None);
@@ -130,6 +147,7 @@ fn build_ui(app: &adw::Application) {
     content.set_position(210);
 
     root.append(&header);
+    root.append(&toolbar);
     root.append(&content);
     window.set_content(Some(&root));
 
@@ -138,12 +156,58 @@ fn build_ui(app: &adw::Application) {
         let list = file_list.clone();
         let location_entry = location.clone();
         let status_label = status.clone();
+        let search_entry = search.clone();
         move || {
             let current = nav.borrow().current.clone();
             location_entry.set_text(&current.to_string_lossy());
+            search_entry.set_text("");
             populate_files(&list, &current, &nav, &location_entry, &status_label);
         }
     };
+
+    {
+        let list = file_list.clone();
+        let status_label = status.clone();
+        let search_entry = search.clone();
+        let hidden_toggle = show_hidden.clone();
+        let apply = move || {
+            let query = search_entry.text().to_string().to_lowercase();
+            let reveal_hidden = hidden_toggle.is_active();
+            let mut visible = 0usize;
+            let mut total = 0usize;
+            let mut child = list.first_child();
+            while let Some(widget) = child {
+                child = widget.next_sibling();
+                let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() else { continue };
+                total += 1;
+                let hidden = row.widget_name() == "hidden-entry";
+                let name = row.tooltip_text().map(|s| s.to_string()).unwrap_or_default();
+                let matches = query.is_empty() || name.to_lowercase().contains(&query);
+                let show = (!hidden || reveal_hidden) && matches;
+                row.set_visible(show);
+                if show { visible += 1; }
+            }
+            status_label.set_text(if query.is_empty() {
+                &format!("{visible} items")
+            } else {
+                &format!("{visible} of {total} items")
+            });
+        };
+        let apply_search = apply.clone();
+        search.connect_search_changed(move |_| apply_search());
+        show_hidden.connect_toggled(move |_| apply());
+    }
+
+    {
+        let list = file_list.clone();
+        let status_label = status.clone();
+        file_list.connect_selected_rows_changed(move |list| {
+            let count = list.selected_rows().len();
+            if count > 0 {
+                status_label.set_text(&format!("{count} selected"));
+            }
+        });
+    }
 
     {
         let nav = navigation.clone();
@@ -267,6 +331,9 @@ fn populate_files(
         let name = entry.name.clone();
 
         let row = gtk::ListBoxRow::new();
+        row.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
+        row.set_tooltip_text(Some(&entry.name));
+        row.set_visible(!entry.is_hidden);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_top(7);
         line.set_margin_bottom(7);
