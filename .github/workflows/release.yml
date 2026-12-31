@@ -194,6 +194,8 @@ jobs:
         run: |
           {
             echo "LRELEASE=$QT_ROOT_DIR/bin/lrelease"
+            echo "QMAKE=$QT_ROOT_DIR/bin/qmake"
+            echo "QT_PLUGIN_PATH=$QT_ROOT_DIR/plugins"
             echo "LD_LIBRARY_PATH=$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             echo "QML2_IMPORT_PATH=$QT_ROOT_DIR/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
             echo "PKG_CONFIG_PATH=$QT_ROOT_DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
