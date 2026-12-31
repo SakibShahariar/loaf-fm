@@ -151,6 +151,12 @@ fn build_ui(app: &adw::Application) {
     let open_other_pane = gtk::Button::with_label("Open in Other Pane");
     open_other_pane.set_tooltip_text(Some("Open the selected folder (or its parent) in the second pane"));
     toolbar.append(&open_other_pane);
+    let copy_other_pane = gtk::Button::with_label("Copy to Other Pane");
+    copy_other_pane.set_tooltip_text(Some("Copy selected items to the second pane"));
+    toolbar.append(&copy_other_pane);
+    let move_other_pane = gtk::Button::with_label("Move to Other Pane");
+    move_other_pane.set_tooltip_text(Some("Move selected items to the second pane"));
+    toolbar.append(&move_other_pane);
 
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
     content.set_wide_handle(true);
@@ -447,6 +453,12 @@ fn build_ui(app: &adw::Application) {
         .build();
     secondary_search.set_width_request(150);
     secondary_toolbar.append(&secondary_search);
+    let secondary_copy_other = gtk::Button::with_label("Copy to Left");
+    secondary_copy_other.set_tooltip_text(Some("Copy selected second-pane items to the primary pane"));
+    let secondary_move_other = gtk::Button::with_label("Move to Left");
+    secondary_move_other.set_tooltip_text(Some("Move selected second-pane items to the primary pane"));
+    secondary_toolbar.append(&secondary_copy_other);
+    secondary_toolbar.append(&secondary_move_other);
     secondary_toolbar.append(&secondary_match);
     secondary_toolbar.append(&secondary_swap);
     secondary_toolbar.append(&secondary_hidden);
@@ -718,6 +730,50 @@ fn build_ui(app: &adw::Application) {
             };
             render_files(&list, items, &nav, &entry, &status_label);
         });
+    }
+    {
+        let source = navigation.clone();
+        let target = secondary_nav.clone();
+        let source_list = file_list.clone();
+        let target_list = secondary_list.clone();
+        let source_entry = location.clone();
+        let target_entry = secondary_location.clone();
+        let source_status = status.clone();
+        let target_status = secondary_status.clone();
+        copy_other_pane.connect_clicked(move |_| transfer_between_panes(&source, &target, &source_list, &target_list, &source_entry, &target_entry, &source_status, &target_status, false));
+    }
+    {
+        let source = navigation.clone();
+        let target = secondary_nav.clone();
+        let source_list = file_list.clone();
+        let target_list = secondary_list.clone();
+        let source_entry = location.clone();
+        let target_entry = secondary_location.clone();
+        let source_status = status.clone();
+        let target_status = secondary_status.clone();
+        move_other_pane.connect_clicked(move |_| transfer_between_panes(&source, &target, &source_list, &target_list, &source_entry, &target_entry, &source_status, &target_status, true));
+    }
+    {
+        let source = secondary_nav.clone();
+        let target = navigation.clone();
+        let source_list = secondary_list.clone();
+        let target_list = file_list.clone();
+        let source_entry = secondary_location.clone();
+        let target_entry = location.clone();
+        let source_status = secondary_status.clone();
+        let target_status = status.clone();
+        secondary_copy_other.connect_clicked(move |_| transfer_between_panes(&source, &target, &source_list, &target_list, &source_entry, &target_entry, &source_status, &target_status, false));
+    }
+    {
+        let source = secondary_nav.clone();
+        let target = navigation.clone();
+        let source_list = secondary_list.clone();
+        let target_list = file_list.clone();
+        let source_entry = secondary_location.clone();
+        let target_entry = location.clone();
+        let source_status = secondary_status.clone();
+        let target_status = status.clone();
+        secondary_move_other.connect_clicked(move |_| transfer_between_panes(&source, &target, &source_list, &target_list, &source_entry, &target_entry, &source_status, &target_status, true));
     }
     {
         let nav = secondary_nav.clone();
@@ -2697,6 +2753,127 @@ fn choose_transfer_destination(
         }
     });
     chooser.show();
+}
+
+fn transfer_between_panes(
+    source_nav: &Rc<RefCell<Navigation>>,
+    target_nav: &Rc<RefCell<Navigation>>,
+    source_list: &gtk::ListBox,
+    target_list: &gtk::ListBox,
+    source_location: &gtk::Entry,
+    target_location: &gtk::Entry,
+    source_status: &gtk::Label,
+    target_status: &gtk::Label,
+    is_move: bool,
+) {
+    let (sources, destination_dir) = {
+        let source = source_nav.borrow();
+        let target = target_nav.borrow();
+        let selected: Vec<PathBuf> = source.view.selected_paths().iter().cloned().collect();
+        (selected, target.current.clone())
+    };
+    if sources.is_empty() {
+        source_status.set_text("Select one or more items to transfer");
+        return;
+    }
+    if !destination_dir.is_dir() {
+        target_status.set_text("The other pane's folder is no longer available");
+        return;
+    }
+
+    let mut transfers = Vec::new();
+    let mut skipped = 0usize;
+    for path in sources {
+        if path == destination_dir || destination_dir.starts_with(&path) {
+            skipped += 1;
+            continue;
+        }
+        if is_move && path.parent() == Some(destination_dir.as_path()) {
+            skipped += 1;
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            skipped += 1;
+            continue;
+        };
+        let destination = loaf_core::fsops::unique_name(&destination_dir, name);
+        transfers.push((path, destination));
+    }
+    if transfers.is_empty() {
+        source_status.set_text("Nothing to transfer; all selected items were skipped");
+        return;
+    }
+
+    let total = transfers.len();
+    let worker_transfers = transfers;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut completed = 0usize;
+        let mut failed = 0usize;
+        let mut first_error = None;
+        for (source, destination) in worker_transfers {
+            let result = if is_move {
+                loaf_core::fsops::move_path(&source, &destination, &loaf_core::fsops::Silent)
+            } else {
+                loaf_core::fsops::copy_tree(&source, &destination, &loaf_core::fsops::Silent)
+            };
+            match result {
+                Ok(()) => completed += 1,
+                Err(error) => {
+                    failed += 1;
+                    if first_error.is_none() {
+                        first_error = Some(format!("{}: {error}", source.display()));
+                    }
+                }
+            }
+        }
+        let _ = sender.send((completed, failed, skipped, first_error));
+    });
+
+    source_status.set_text(&format!(
+        "{} {total} item(s) to {}…",
+        if is_move { "Moving" } else { "Copying" },
+        destination_dir.display()
+    ));
+    let source_nav = source_nav.clone();
+    let target_nav = target_nav.clone();
+    let source_list = source_list.clone();
+    let target_list = target_list.clone();
+    let source_location = source_location.clone();
+    let target_location = target_location.clone();
+    let source_status = source_status.clone();
+    let target_status = target_status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        match receiver.try_recv() {
+            Ok((completed, failed, skipped, first_error)) => {
+                if completed > 0 {
+                    let target_path = target_nav.borrow().current.clone();
+                    populate_files(&target_list, &target_path, &target_nav, &target_location, &target_status);
+                    if is_move {
+                        let source_path = source_nav.borrow().current.clone();
+                        populate_files(&source_list, &source_path, &source_nav, &source_location, &source_status);
+                    }
+                }
+                let verb = if is_move { "Moved" } else { "Copied" };
+                let summary = if failed == 0 && skipped == 0 {
+                    format!("{verb} {completed} item(s) to the other pane")
+                } else {
+                    format!("{verb} {completed} of {total} item(s); {failed} failed, {} skipped", skipped)
+                };
+                if let Some(error) = first_error {
+                    source_status.set_text(&format!("{summary}. First error: {error}"));
+                } else {
+                    source_status.set_text(&summary);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                source_status.set_text("The file operation stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn format_size(bytes: u64) -> String {
