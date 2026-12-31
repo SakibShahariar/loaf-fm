@@ -40,7 +40,7 @@ classification, smart filtering, and natural sorting.
 - Quick Look from the Preview button or Space: inline raster-image and text previews, including common extensionless project files; image previews are capped at 32 MiB and text previews at 1 MiB, with a clear fallback for unsupported items
 - live sorting by name, modification time, size, or type, with ascending/descending direction and first/last/mixed folder placement; sorting reuses in-memory entries rather than rescanning the directory
 - path-keyed selection state shared by both renderers; selection survives presentation switches, filtering, sorting changes, and refreshes for paths that still exist
-- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+T, Ctrl+W, Ctrl+PageUp/Ctrl+PageDown, Ctrl+Shift+PageUp/Ctrl+Shift+PageDown, Ctrl+A, Escape, F5, and Alt+Up shortcuts
+- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+T, Ctrl+W, Ctrl+PageUp/Ctrl+PageDown, Ctrl+Shift+PageUp/Ctrl+Shift+PageDown, Ctrl+Shift+S, Ctrl+A, Escape, F5, and Alt+Up shortcuts
 - single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
 - matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows; copy, move, and trash operate on the current multi-selection
 - open files with the desktop's default application
