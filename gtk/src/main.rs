@@ -148,6 +148,9 @@ fn build_ui(app: &adw::Application) {
     let split_toggle = gtk::ToggleButton::with_label("Split");
     split_toggle.set_tooltip_text(Some("Show or hide the independent second pane"));
     toolbar.append(&split_toggle);
+    let open_other_pane = gtk::Button::with_label("Open in Other Pane");
+    open_other_pane.set_tooltip_text(Some("Open the selected folder (or its parent) in the second pane"));
+    toolbar.append(&open_other_pane);
 
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
     content.set_wide_handle(true);
@@ -585,6 +588,26 @@ fn build_ui(app: &adw::Application) {
             navigate(&nav, &path, false);
             entry.set_text(&path.to_string_lossy());
             populate_files(&list, &path, &nav, &entry, &status_label);
+        });
+    }
+    {
+        let primary = navigation.clone();
+        let nav = secondary_nav.clone();
+        let entry = secondary_location.clone();
+        let list = secondary_list.clone();
+        let status_label = secondary_status.clone();
+        let toggle = split_toggle.clone();
+        open_other_pane.connect_clicked(move |_| {
+            let target = {
+                let state = primary.borrow();
+                state.view.selected_paths().iter().next().cloned()
+                    .map(|path| if path.is_dir() { path } else { path.parent().unwrap_or(&state.current).to_path_buf() })
+                    .unwrap_or_else(|| state.current.clone())
+            };
+            toggle.set_active(true);
+            navigate(&nav, &target, true);
+            entry.set_text(&target.to_string_lossy());
+            populate_files(&list, &target, &nav, &entry, &status_label);
         });
     }
     {
