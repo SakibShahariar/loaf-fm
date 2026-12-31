@@ -12,6 +12,9 @@ struct Navigation {
     forward: Vec<PathBuf>,
 }
 
+static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
 fn main() {
     let app = adw::Application::builder()
         .application_id("io.github.sakibshahariar.LoafGtk")
@@ -348,6 +351,9 @@ fn populate_files(
         list.remove(&child);
     }
     status.set_text("Loading…");
+    let request_id = NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let request_key = format!("loaf-load-{request_id}");
+    list.set_widget_name(&request_key);
 
     // Scanning can touch slow network mounts. Keep filesystem work off the GTK
     // thread and only construct widgets after the worker returns.
@@ -372,18 +378,23 @@ fn populate_files(
     let nav = nav.clone();
     let location = location.clone();
     let status = status.clone();
+    let request_key_for_result = request_key.clone();
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
         match receiver.try_recv() {
             Ok(Ok(items)) => {
                 // Ignore an old result if the user navigated elsewhere while
                 // the worker was scanning.
-                if nav.borrow().current == directory {
+                if nav.borrow().current == directory
+                    && list.widget_name() == request_key_for_result
+                {
                     render_files(&list, items, &nav, &location, &status);
                 }
                 gtk::glib::ControlFlow::Break
             }
             Ok(Err(error)) => {
-                if nav.borrow().current == directory {
+                if nav.borrow().current == directory
+                    && list.widget_name() == request_key_for_result
+                {
                     status.set_text(&format!("Cannot read folder: {error}"));
                 }
                 gtk::glib::ControlFlow::Break
