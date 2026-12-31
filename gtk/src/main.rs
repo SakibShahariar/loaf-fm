@@ -40,6 +40,11 @@ fn build_ui(app: &adw::Application) {
 
     let navigation = Rc::new(RefCell::new(Navigation {
         current: home.clone(),
+        view: {
+            let mut view = FileViewState::default();
+            view.set_presentation(Presentation::List);
+            view
+        },
         tabs: vec![home.clone()],
         tab_back: vec![Vec::new()],
         tab_forward: vec![Vec::new()],
@@ -488,7 +493,8 @@ fn build_ui(app: &adw::Application) {
                 state.tabs.push(target.clone());
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
-                let inherited_view = state.view.clone();
+                let mut inherited_view = state.view.clone();
+                inherited_view.clear_selection();
                 state.tab_views.push(inherited_view);
                 state.active_tab = state.tabs.len() - 1;
                 state.back.clear();
