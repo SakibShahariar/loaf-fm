@@ -34,5 +34,5 @@ jobs:
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
       - name: Test shared file model
         run: cargo test --manifest-path crates/loaf-core/Cargo.toml --test view_state
-      - name: Check GTK frontend
-        run: cargo check --manifest-path gtk/Cargo.toml
+      - name: Build GTK frontend
+        run: cargo build --manifest-path gtk/Cargo.toml
