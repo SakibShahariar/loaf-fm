@@ -671,26 +671,29 @@ fn build_ui(app: &adw::Application) {
         let status_label = secondary_status.clone();
         let sort = secondary_sort.clone();
         let direction = secondary_direction.clone();
+        let sort_for_apply = sort.clone();
+        let direction_for_apply = direction.clone();
         let apply = move || {
             let items = {
                 let mut state = nav.borrow_mut();
                 let mut spec = state.view.sort().clone();
-                spec.key = match sort.selected() {
+                spec.key = match sort_for_apply.selected() {
                     1 => "modified",
                     2 => "size",
                     3 => "type",
                     _ => "name",
                 }.to_string();
-                spec.ascending = direction.is_active();
+                spec.ascending = direction_for_apply.is_active();
                 state.view.set_sort(spec);
                 state.view.entries().to_vec()
             };
-            direction.set_label(if direction.is_active() { "↑" } else { "↓" });
+            direction_for_apply.set_label(if direction_for_apply.is_active() { "↑" } else { "↓" });
             render_files(&list, items, &nav, &entry, &status_label);
         };
         let apply_dropdown = apply.clone();
         sort.connect_selected_notify(move |_| apply_dropdown());
-        direction.connect_toggled(move |_| apply());
+        let apply_direction = apply.clone();
+        direction.connect_toggled(move |_| apply_direction());
     }
     {
         let nav = secondary_nav.clone();
