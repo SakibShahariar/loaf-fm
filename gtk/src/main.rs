@@ -449,7 +449,6 @@ fn show_rename_dialog(
     let current_name = source.file_name().unwrap_or_default().to_string_lossy();
     entry.set_text(&current_name);
     entry.set_activates_default(true);
-    dialog.add_button("Rename", gtk::ResponseType::Accept).set_receives_default(true);
     dialog.set_default_response(gtk::ResponseType::Accept);
     dialog.content_area().append(&entry);
     let source = source.to_path_buf();
