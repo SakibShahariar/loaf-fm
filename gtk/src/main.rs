@@ -504,9 +504,6 @@ fn build_ui(app: &adw::Application) {
             button.add_css_class("pill");
             nav.borrow_mut().tab_labels.push(tab_label);
             let nav_for_button = nav.clone();
-            let list_for_button = list.clone();
-            let location_for_button = location_entry.clone();
-            let status_for_button = status_label.clone();
             let buttons_for_button = buttons.clone();
             let refresh_switched_tab = refresh_new_tab.clone();
             button.connect_clicked(move |_| {
