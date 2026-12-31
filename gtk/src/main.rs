@@ -717,14 +717,19 @@ fn render_files(
             grid.remove(&child);
         }
     }
-    let items = nav.borrow().view.entries().to_vec();
-    let selected_paths = nav.borrow().view.selected_paths().clone();
+    let (items, selected_paths, visible_paths, filter_active) = {
+        let state = nav.borrow();
+        (
+            state.view.entries().to_vec(),
+            state.view.selected_paths().clone(),
+            state.view.visible_entries().map(|entry| PathBuf::from(&entry.path))
+                .collect::<std::collections::HashSet<_>>(),
+            !state.view.filter().is_empty(),
+        )
+    };
     let total = items.len();
-    let mut count = 0usize;
+    let count = visible_paths.len();
     for entry in items {
-        if !entry.is_hidden {
-            count += 1;
-        }
         let path = PathBuf::from(&entry.path);
         let is_dir = entry.is_dir;
         let name = entry.name.clone();
@@ -732,7 +737,7 @@ fn render_files(
         let row = gtk::ListBoxRow::new();
         row.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
         row.set_tooltip_text(Some(&entry.name));
-        row.set_visible(!entry.is_hidden);
+        row.set_visible(visible_paths.contains(&path));
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_top(7);
         line.set_margin_bottom(7);
@@ -900,7 +905,7 @@ fn render_files(
             let child = gtk::FlowBoxChild::new();
             child.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
             child.set_tooltip_text(Some(&entry.name));
-            child.set_visible(!entry.is_hidden);
+            child.set_visible(visible_paths.contains(&path));
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
             card.set_size_request(132, 124);
@@ -1001,6 +1006,8 @@ fn render_files(
 
     let summary = if count == 0 && total > 0 {
         "No visible items — try Show Hidden".to_string()
+    } else if filter_active {
+        format!("{count} of {total} items")
     } else {
         format!("{count} items")
     };
