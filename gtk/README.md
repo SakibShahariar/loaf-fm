@@ -24,8 +24,10 @@ cargo run --manifest-path gtk/Cargo.toml
 
 The first milestone is a native GTK file-browser shell. It uses the new
 `crates/loaf-core` package, which currently exposes the existing production
-directory scanner and file classifier from `src/listing.rs`. This avoids
-maintaining a second implementation of file classification and natural sorting.
+directory scanner and file classifier from `src/listing.rs`, plus a shared
+path-keyed `FileViewState` for sorting, filtering, presentation mode, and
+selection. This avoids maintaining a second implementation of file
+classification, smart filtering, and natural sorting.
 
 - libadwaita application window and GTK header bar
 - GNOME-style places sidebar and native libadwaita application window
