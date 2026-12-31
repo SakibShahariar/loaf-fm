@@ -33,6 +33,7 @@ maintaining a second implementation of file classification and natural sorting.
 - directory listing with folders sorted before files
 - existing Loaf file classification, system icon names, and file sizes
 - open files with the desktop's default application
+- right-click context action to move items to the freedesktop Trash using Loaf's existing service
 
 This is an early UI milestone, not feature parity. The core crate is deliberately
 small: it also exposes the existing file-operation service, and will gain more
