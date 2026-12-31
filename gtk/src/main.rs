@@ -119,6 +119,7 @@ fn build_ui(app: &adw::Application) {
     toolbar.append(&list_view_button);
     let preview_button = gtk::Button::with_label("Preview");
     preview_button.set_tooltip_text(Some("Preview selected item (Space)"));
+    preview_button.set_sensitive(false);
     toolbar.append(&preview_button);
 
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
@@ -459,10 +460,12 @@ fn build_ui(app: &adw::Application) {
 
     {
         let status_label = status.clone();
+        let preview = preview_button.clone();
         let nav = navigation.clone();
         file_grid.connect_selected_children_changed(move |grid| {
             let children = grid.selected_children();
             let count = children.len();
+            preview.set_sensitive(count > 0);
             {
                 let mut state = nav.borrow_mut();
                 let current = state.current.clone();
@@ -494,10 +497,12 @@ fn build_ui(app: &adw::Application) {
 
     {
         let status_label = status.clone();
+        let preview = preview_button.clone();
         let nav = navigation.clone();
         file_list.connect_selected_rows_changed(move |list| {
             let rows = list.selected_rows();
             let count = rows.len();
+            preview.set_sensitive(count > 0);
             {
                 let mut state = nav.borrow_mut();
                 let current = state.current.clone();
