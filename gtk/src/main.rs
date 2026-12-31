@@ -920,7 +920,9 @@ fn render_files(
         let list_for_gesture = list.clone();
         let row_for_gesture = row.clone();
         gesture.connect_pressed(move |_, _, _, _| {
-            if !row_for_gesture.is_selected() {
+            let already_selected = list_for_gesture.selected_rows().iter()
+                .any(|selected| selected == &row_for_gesture);
+            if !already_selected {
                 list_for_gesture.unselect_all();
                 list_for_gesture.select_row(Some(&row_for_gesture));
             }
