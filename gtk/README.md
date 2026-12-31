@@ -36,6 +36,7 @@ classification, smart filtering, and natural sorting.
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - independent second-pane search, filtering only that pane while preserving the primary pane's query and selection
+- per-tab second-pane state: switching tabs restores that tab's secondary folder, back/forward history, search, hidden/backup visibility, sort direction, and selection; adding, closing, and reordering tabs keeps these snapshots aligned with their tab IDs
 - direct copy and move actions between panes, using the opposite pane's current directory as the destination and running transfers off the UI thread; `Ctrl+Shift+C` copies and `Ctrl+Shift+M` moves from whichever pane has focus
 - separate responsive icon-card grid and detailed metadata list with fixed Name/Type/Modified/Size headings; each column heading is clickable to sort, and switching views does not rescan the folder
 - image thumbnails in grid cards for common raster formats up to 32 MiB, with themed file icons retained for other types
