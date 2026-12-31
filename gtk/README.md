@@ -36,7 +36,8 @@ classification, smart filtering, and natural sorting.
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - separate responsive icon-card grid and detailed metadata list with fixed Name/Type/Modified/Size headings, switchable without rescanning the folder
-- image thumbnails in grid cards for common raster formats, with themed file icons retained for other types
+- image thumbnails in grid cards for common raster formats up to 32 MiB, with themed file icons retained for other types
+- Quick Look from the Preview button or Space: inline raster-image and text previews, including common extensionless project files; image previews are capped at 32 MiB and text previews at 1 MiB, with a clear fallback for unsupported items
 - live sorting by name, modification time, size, or type, with ascending/descending direction and first/last/mixed folder placement; sorting reuses in-memory entries rather than rescanning the directory
 - path-keyed selection state shared by both renderers; selection survives presentation switches, filtering, sorting changes, and refreshes for paths that still exist
 - multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
@@ -48,7 +49,7 @@ classification, smart filtering, and natural sorting.
 This remains an incremental port, not feature parity yet. The Qt application is
 the behavioral reference. The GTK grid/list surfaces now share path-based view
 state, but richer sort/group controls, persistent view preferences, drag/range
-selection polish, tabs/split panes, previews, device workflows, settings, and the
-advanced editor still need dedicated GTK implementations.
+selection polish, tabs/split panes, video/PDF previews, device workflows,
+settings, and the advanced editor still need dedicated GTK implementations.
 The core crate will continue to absorb UI-independent services so both frontends
 can converge on the same tested behavior without changing the Qt frontend.
