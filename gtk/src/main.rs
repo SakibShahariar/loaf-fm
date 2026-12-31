@@ -438,11 +438,12 @@ fn build_ui(app: &adw::Application) {
     secondary_header.append(&secondary_up);
     secondary_header.append(&secondary_location);
     secondary_header.append(&secondary_refresh);
-    secondary_header.append(&secondary_match);
-    secondary_header.append(&secondary_swap);
-    secondary_header.append(&secondary_hidden);
-    secondary_header.append(&secondary_sort);
-    secondary_header.append(&secondary_direction);
+    let secondary_toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    secondary_toolbar.append(&secondary_match);
+    secondary_toolbar.append(&secondary_swap);
+    secondary_toolbar.append(&secondary_hidden);
+    secondary_toolbar.append(&secondary_sort);
+    secondary_toolbar.append(&secondary_direction);
     let secondary_list_scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
@@ -460,6 +461,7 @@ fn build_ui(app: &adw::Application) {
     secondary_status.set_margin_start(8);
     secondary_status.set_margin_bottom(6);
     secondary_area.append(&secondary_header);
+    secondary_area.append(&secondary_toolbar);
     secondary_area.append(&secondary_list_scroll);
     secondary_area.append(&secondary_status);
 
@@ -660,6 +662,7 @@ fn build_ui(app: &adw::Application) {
                 state.view.set_sort(spec);
                 state.view.entries().to_vec()
             };
+            direction.set_label(if direction.is_active() { "↑" } else { "↓" });
             render_files(&list, items, &nav, &entry, &status_label);
         };
         let apply_dropdown = apply.clone();
