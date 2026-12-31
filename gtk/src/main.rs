@@ -294,11 +294,53 @@ fn populate_files(
         open_button.set_hexpand(true);
         row.set_child(Some(&open_button));
 
+        // A native GTK popover exposes the existing freedesktop Trash service.
+        let popover = gtk::Popover::new();
+        let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        menu.set_margin_top(6);
+        menu.set_margin_bottom(6);
+        menu.set_margin_start(6);
+        menu.set_margin_end(6);
+        let trash_button = gtk::Button::with_label("Move to Trash");
+        trash_button.add_css_class("flat");
+        menu.append(&trash_button);
+        popover.set_child(Some(&menu));
+        popover.set_parent(&row);
+
+        let gesture = gtk::GestureClick::new();
+        gesture.set_button(3);
+        gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let popover_for_gesture = popover.clone();
+        gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
+        row.add_controller(gesture);
+
         let target = path.clone();
         let nav_ref = nav.clone();
         let location_ref = location.clone();
         let list_ref = list.clone();
         let status_ref = status.clone();
+        let trash_target = target.clone();
+        let trash_nav = nav_ref.clone();
+        let trash_list = list_ref.clone();
+        let trash_location = location_ref.clone();
+        let trash_status = status_ref.clone();
+        let trash_popover = popover.clone();
+        trash_button.connect_clicked(move |_| {
+            trash_popover.popdown();
+            match loaf_core::trash::trash(&trash_target) {
+                Ok(_) => {
+                    populate_files(
+                        &trash_list,
+                        &trash_nav.borrow().current.clone(),
+                        &trash_nav,
+                        &trash_location,
+                        &trash_status,
+                    );
+                    trash_status.set_text("Moved to Trash");
+                }
+                Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
+            }
+        });
         open_button.connect_clicked(move |_| {
             if target.is_dir() {
                 navigate(&nav_ref, &target, true);
