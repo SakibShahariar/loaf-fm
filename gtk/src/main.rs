@@ -89,6 +89,7 @@ fn build_ui(app: &adw::Application) {
 
     let places = [
         ("user-home-symbolic", "Home", home.clone()),
+        ("drive-harddisk-symbolic", "File System", PathBuf::from("/")),
         ("folder-download-symbolic", "Downloads", home.join("Downloads")),
         ("folder-documents-symbolic", "Documents", home.join("Documents")),
         ("folder-pictures-symbolic", "Pictures", home.join("Pictures")),
@@ -97,6 +98,9 @@ fn build_ui(app: &adw::Application) {
     ];
 
     for (icon, title, path) in places {
+        if !path.is_dir() {
+            continue;
+        }
         let row = gtk::ListBoxRow::new();
         let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         item.set_margin_top(7);
