@@ -324,39 +324,37 @@ fn build_ui(app: &adw::Application) {
         let search_entry = search.clone();
         let hidden_toggle = show_hidden.clone();
         let grid = file_grid.clone();
+        let nav = navigation.clone();
         let apply = move || {
-            let query = search_entry.text().to_string().to_lowercase();
+            let query = search_entry.text().to_string();
             let reveal_hidden = hidden_toggle.is_active();
+            let (current, total, visible_paths) = {
+                let mut state = nav.borrow_mut();
+                state.view.set_filter(&query);
+                state.view.set_show_hidden(reveal_hidden);
+                let paths = state.view.visible_entries()
+                    .map(|entry| PathBuf::from(&entry.path))
+                    .collect::<std::collections::HashSet<_>>();
+                (state.current.clone(), state.view.entries().len(), paths)
+            };
             let mut visible = 0usize;
-            let mut total = 0usize;
             let mut child = list.first_child();
             while let Some(widget) = child {
                 child = widget.next_sibling();
                 let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() else { continue };
-                let hidden = row.widget_name() == "hidden-entry";
-                if hidden && !reveal_hidden { 
-                    row.set_visible(false);
-                    continue;
-                }
-                total += 1;
-                let name = row.tooltip_text().map(|s| s.to_string()).unwrap_or_default();
-                let matches = query.is_empty() || name.to_lowercase().contains(&query);
+                let Some(name) = row.tooltip_text() else { continue };
+                let matches = visible_paths.contains(&current.join(name.as_str()));
                 row.set_visible(matches);
                 if matches { visible += 1; }
             }
             let mut grid_child = grid.first_child();
             while let Some(widget) = grid_child {
                 grid_child = widget.next_sibling();
-                let Some(child) = widget.downcast_ref::<gtk::FlowBoxChild>() else { continue };
-                let hidden = child.widget_name() == "hidden-entry";
-                if hidden && !reveal_hidden {
-                    child.set_visible(false);
-                    continue;
-                }
-                let name = child.tooltip_text().map(|s| s.to_string()).unwrap_or_default();
-                child.set_visible(query.is_empty() || name.to_lowercase().contains(&query));
+                let Some(card) = widget.downcast_ref::<gtk::FlowBoxChild>() else { continue };
+                let Some(name) = card.tooltip_text() else { continue };
+                card.set_visible(visible_paths.contains(&current.join(name.as_str())));
             }
-            let summary = if query.is_empty() {
+            let summary = if query.trim().is_empty() {
                 format!("{visible} items")
             } else {
                 format!("{visible} of {total} items")
