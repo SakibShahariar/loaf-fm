@@ -819,7 +819,7 @@ fn build_ui(app: &adw::Application) {
         let tab_strip_shortcut = tabs_box.clone();
         let close_buttons_shortcut = tab_buttons.clone();
         let close_refresh = refresh_view.clone();
-        let reorder_strip = tab_strip.clone();
+        let reorder_strip = tabs_box.clone();
         let reorder_buttons = tab_buttons.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
