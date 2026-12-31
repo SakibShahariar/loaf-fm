@@ -454,9 +454,6 @@ fn build_ui(app: &adw::Application) {
     navigation.borrow_mut().tab_labels.push(initial_tab_label);
     {
         let nav = navigation.clone();
-        let list = file_list.clone();
-        let location_entry = location.clone();
-        let status_label = status.clone();
         let buttons_for_initial = tab_buttons.clone();
         let refresh_tab = refresh_view.clone();
         initial_tab.connect_clicked(move |_| {
@@ -483,9 +480,6 @@ fn build_ui(app: &adw::Application) {
     }
     {
         let nav = navigation.clone();
-        let list = file_list.clone();
-        let location_entry = location.clone();
-        let status_label = status.clone();
         let strip = tab_strip.clone();
         let buttons = tab_buttons.clone();
         let refresh_new_tab = refresh_view.clone();
@@ -539,8 +533,7 @@ fn build_ui(app: &adw::Application) {
             strip.insert_child_after(&button, buttons.borrow().last());
             buttons.borrow_mut().push(button);
             set_active_tab_button(&buttons, index);
-            location_entry.set_text(&target.to_string_lossy());
-            populate_files(&list, &target, &nav, &location_entry, &status_label);
+            refresh_new_tab();
         });
     }
 
