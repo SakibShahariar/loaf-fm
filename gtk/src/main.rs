@@ -85,22 +85,16 @@ fn build_ui(app: &adw::Application) {
         item.set_margin_end(10);
         item.append(&gtk::Image::from_icon_name(icon));
         item.append(&gtk::Label::new(Some(title)));
-        row.set_child(Some(&item));
-        sidebar.append(&row);
-
-        let nav = navigation.clone();
-        let location_entry = location.clone();
-        let list = gtk::ListBox::new();
-        // The row's activation is handled through a small button overlay below.
         let button = gtk::Button::new();
         button.set_child(Some(&item));
         button.add_css_class("flat");
         row.set_child(Some(&button));
-        let status_placeholder = gtk::Label::new(None);
-        let _ = (&list, &status_placeholder);
+        sidebar.append(&row);
+
+        let location_entry = location.clone();
         button.connect_clicked(move |_| {
-            navigate(&nav, &path, true);
             location_entry.set_text(&path.to_string_lossy());
+            location_entry.emit_activate();
         });
     }
 
@@ -309,6 +303,7 @@ fn populate_files(
         open_button.connect_clicked(move |_| {
             if target.is_dir() {
                 navigate(&nav_ref, &target, true);
+                location_ref.set_text(&target.to_string_lossy());
                 populate_files(&list_ref, &target, &nav_ref, &location_ref, &status_ref);
             } else {
                 let uri = gtk::gio::File::for_path(&target).uri();
