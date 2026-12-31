@@ -149,9 +149,10 @@ impl FileViewState {
     }
 
     pub fn select_visible(&mut self) {
-        self.selected.extend(
-            self.visible_entries().map(|entry| PathBuf::from(&entry.path))
-        );
+        let visible: Vec<PathBuf> = self.visible_entries()
+            .map(|entry| PathBuf::from(&entry.path))
+            .collect();
+        self.selected.extend(visible);
     }
 
     pub fn selected_paths(&self) -> &HashSet<PathBuf> {
