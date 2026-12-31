@@ -1346,8 +1346,9 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         let initial_view = state.view.clone();
         state.tab_views.push(initial_view);
         state.tab_labels.push(gtk::Label::new(Some(&tab_title(path))));
-        state.tab_ids.push(state.next_tab_id);
-        state.next_tab_id = state.next_tab_id.saturating_add(1);
+        let recovered_tab_id = state.next_tab_id;
+        state.next_tab_id = recovered_tab_id.saturating_add(1);
+        state.tab_ids.push(recovered_tab_id);
         state.active_tab = 0;
     }
     let active = state.active_tab;
