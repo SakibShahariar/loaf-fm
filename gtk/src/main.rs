@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
+use loaf_core::view_state::FileViewState;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -10,6 +11,7 @@ struct Navigation {
     current: PathBuf,
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
+    view: FileViewState,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -250,8 +252,20 @@ fn build_ui(app: &adw::Application) {
 
     {
         let status_label = status.clone();
+        let nav = navigation.clone();
         file_list.connect_selected_rows_changed(move |list| {
-            let count = list.selected_rows().len();
+            let rows = list.selected_rows();
+            let count = rows.len();
+            {
+                let mut state = nav.borrow_mut();
+                state.view.clear_selection();
+                let current = state.current.clone();
+                for row in &rows {
+                    if let Some(name) = row.tooltip_text() {
+                        state.view.select(current.join(name.as_str()));
+                    }
+                }
+            }
             if count > 0 {
                 status_label.set_text(&format!("{count} selected"));
             } else {
@@ -478,6 +492,8 @@ fn render_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    nav.borrow_mut().view.set_entries(items.clone());
+    let items = nav.borrow().view.entries().to_vec();
     let total = items.len();
     let mut count = 0usize;
     for entry in items {
@@ -649,7 +665,11 @@ fn render_files(
                 Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
             }
         });
+        let restore_selection = nav.borrow().view.is_selected(&path);
         list.append(&row);
+        if restore_selection {
+            list.select_row(Some(&row));
+        }
     }
 
     if total == 0 {
