@@ -97,6 +97,9 @@ fn build_ui(app: &adw::Application) {
     let sort_by = gtk::DropDown::from_strings(&["Name", "Modified", "Size", "Type"]);
     sort_by.set_selected(0);
     sort_by.set_tooltip_text(Some("Sort files by"));
+    let folder_order = gtk::DropDown::from_strings(&["Folders first", "Folders last", "Mixed"]);
+    folder_order.set_selected(0);
+    folder_order.set_tooltip_text(Some("Choose where folders appear"));
     let sort_direction = gtk::ToggleButton::with_label("Ascending");
     sort_direction.set_active(true);
     sort_direction.set_tooltip_text(Some("Change sort direction"));
@@ -110,6 +113,7 @@ fn build_ui(app: &adw::Application) {
     toolbar.append(&show_hidden);
     toolbar.append(&show_backups);
     toolbar.append(&sort_by);
+    toolbar.append(&folder_order);
     toolbar.append(&sort_direction);
     toolbar.append(&grid_view_button);
     toolbar.append(&list_view_button);
@@ -576,6 +580,7 @@ fn build_ui(app: &adw::Application) {
         let location_entry = location.clone();
         let status_label = status.clone();
         let sort_dropdown = sort_by.clone();
+        let folder_dropdown = folder_order.clone();
         let direction = sort_direction.clone();
         let apply_sort = move || {
             let key = match sort_dropdown.selected() {
@@ -587,13 +592,20 @@ fn build_ui(app: &adw::Application) {
             let mut spec = nav.borrow().view.sort().clone();
             spec.key = key.to_string();
             spec.ascending = direction.is_active();
+            spec.folders = match folder_dropdown.selected() {
+                1 => "last",
+                2 => "mixed",
+                _ => "first",
+            }.to_string();
             nav.borrow_mut().view.set_sort(spec);
             let items = nav.borrow().view.entries().to_vec();
             render_files(&list, items, &nav, &location_entry, &status_label);
             direction.set_label(if direction.is_active() { "Ascending" } else { "Descending" });
         };
         let apply_for_dropdown = apply_sort.clone();
+        let apply_for_folder_order = apply_sort.clone();
         sort_by.connect_selected_notify(move |_| apply_for_dropdown());
+        folder_order.connect_selected_notify(move |_| apply_for_folder_order());
         sort_direction.connect_toggled(move |_| apply_sort());
     }
 
