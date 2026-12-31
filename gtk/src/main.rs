@@ -193,12 +193,16 @@ fn build_ui(app: &adw::Application) {
     let icon_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     icon_spacer.set_size_request(24, -1);
     list_header.append(&icon_spacer);
-    let name_heading = gtk::Button::with_label("Name");
+    let name_heading = gtk::Button::new();
     name_heading.set_hexpand(true);
     name_heading.set_halign(gtk::Align::Fill);
     name_heading.add_css_class("flat");
     name_heading.add_css_class("dim-label");
     name_heading.add_css_class("caption");
+    let name_label = gtk::Label::new(Some("Name"));
+    name_label.set_xalign(0.0);
+    name_label.set_hexpand(true);
+    name_heading.set_child(Some(&name_label));
     connect_sort_header(&name_heading, 0, &sort_by, &sort_direction);
     list_header.append(&name_heading);
     for (heading, width, align, sort_index) in [
