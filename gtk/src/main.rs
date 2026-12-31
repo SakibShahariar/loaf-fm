@@ -741,6 +741,47 @@ fn is_previewable_text(name: &str) -> bool {
     )
 }
 
+fn trash_selected(
+    target: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let targets: Vec<PathBuf> = {
+        let state = nav.borrow();
+        if state.view.selected_paths().contains(target) {
+            state.view.selected_paths().iter().cloned().collect()
+        } else {
+            vec![target.to_path_buf()]
+        }
+    };
+
+    let total = targets.len();
+    let mut moved = 0usize;
+    let mut first_error = None;
+    for path in targets {
+        match loaf_core::trash::trash(&path) {
+            Ok(_) => moved += 1,
+            Err(error) if first_error.is_none() => first_error = Some(error.to_string()),
+            Err(_) => {}
+        }
+    }
+
+    if moved > 0 {
+        let current = nav.borrow().current.clone();
+        populate_files(list, &current, nav, location, status);
+    }
+    match (moved, first_error) {
+        (0, Some(error)) => status.set_text(&format!("Could not move to Trash: {error}")),
+        (count, Some(error)) => status.set_text(&format!(
+            "Moved {count} of {total} items to Trash; first error: {error}"
+        )),
+        (1, None) => status.set_text("Moved to Trash"),
+        (count, None) => status.set_text(&format!("Moved {count} items to Trash")),
+    }
+}
+
 fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
     let state = nav.borrow();
     let selected = state.view.visible_entries()
@@ -1200,14 +1241,7 @@ fn render_files(
             let (Some(nav), Some(list)) = (trash_nav.upgrade(), trash_list.upgrade()) else {
                 return;
             };
-            match loaf_core::trash::trash(&trash_target) {
-                Ok(_) => {
-                    let current = nav.borrow().current.clone();
-                    populate_files(&list, &current, &nav, &trash_location, &trash_status);
-                    trash_status.set_text("Moved to Trash");
-                }
-                Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
-            }
+            trash_selected(&trash_target, &nav, &list, &trash_location, &trash_status);
         });
         let restore_selection = selected_paths.contains(&path);
         list.append(&row);
@@ -1501,14 +1535,7 @@ fn attach_grid_actions(
         let (Some(nav), Some(list)) = (trash_nav.upgrade(), trash_list.upgrade()) else {
             return;
         };
-        match loaf_core::trash::trash(&trash_target) {
-            Ok(_) => {
-                let current = nav.borrow().current.clone();
-                populate_files(&list, &current, &nav, &trash_location, &trash_status);
-                trash_status.set_text("Moved to Trash");
-            }
-            Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
-        }
+        trash_selected(&trash_target, &nav, &list, &trash_location, &trash_status);
     });
 }
 
