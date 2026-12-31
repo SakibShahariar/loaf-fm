@@ -1,0 +1,11 @@
+[package]
+name = "loaf-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "UI-independent Rust services shared by Loaf frontends"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+strum = { version = "0.26", features = ["derive"] }
