@@ -3162,11 +3162,11 @@ fn transfer_between_panes(
                 progress_bar.set_text(Some("Processing files…"));
             }
             let name = current.lock().ok().map(|v| v.clone()).unwrap_or_default();
-            progress_detail.set_text(if name.is_empty() {
-                "Processing files…"
+            if name.is_empty() {
+                progress_detail.set_text("Processing files…");
             } else {
-                &format!("Current item: {name}")
-            });
+                progress_detail.set_text(&format!("Current item: {name}"));
+            }
         }
         if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             progress_detail.set_text("Cancelling safely and cleaning up incomplete copies…");
