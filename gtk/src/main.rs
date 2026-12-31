@@ -1139,6 +1139,7 @@ fn build_ui(app: &adw::Application) {
         let close_refresh = refresh_view.clone();
         let reorder_strip = tabs_box.clone();
         let reorder_buttons = tab_buttons.clone();
+        let split_toggle_shortcut = split_toggle.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::w {
@@ -1178,6 +1179,12 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::f {
                 search_entry.grab_focus();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::s || key == gtk::gdk::Key::S)
+            {
+                split_toggle_shortcut.set_active(!split_toggle_shortcut.is_active());
                 gtk::glib::Propagation::Stop
             } else if control
                 && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
