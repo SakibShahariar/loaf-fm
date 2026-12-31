@@ -375,7 +375,6 @@ fn build_ui(app: &adw::Application) {
 
     root.append(&header);
     root.append(&toolbar);
-    root.append(&tab_strip);
     root.append(&content);
     window.set_content(Some(&root));
 
@@ -472,6 +471,8 @@ fn build_ui(app: &adw::Application) {
             populate_files(&list, &target, &nav, &location_entry, &status_label);
         });
     }
+
+    root.append(&tab_strip);
 
 
     {
