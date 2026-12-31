@@ -388,6 +388,7 @@ fn build_ui(app: &adw::Application) {
     }
 
     let main_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    main_area.set_width_request(280);
     main_area.append(&view_stack);
     main_area.append(&status);
 
@@ -404,6 +405,7 @@ fn build_ui(app: &adw::Application) {
         ..Default::default()
     }));
     let secondary_area = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    secondary_area.set_width_request(280);
     secondary_area.set_margin_start(8);
     secondary_area.set_margin_end(8);
     secondary_area.set_margin_top(8);
@@ -454,7 +456,7 @@ fn build_ui(app: &adw::Application) {
     pane_split.set_shrink_end_child(true);
     pane_split.set_start_child(Some(&main_area));
     pane_split.set_end_child(Some(&secondary_area));
-    pane_split.set_position(650);
+    pane_split.set_position(455);
     secondary_area.set_visible(false);
 
     let split_initialized = Rc::new(Cell::new(false));
@@ -468,6 +470,7 @@ fn build_ui(app: &adw::Application) {
         let area = secondary_area.clone();
         split_toggle.connect_toggled(move |button| {
             let visible = button.is_active();
+            button.set_label(if visible { "Hide Split" } else { "Split" });
             area.set_visible(visible);
             if visible && !initialized.get() {
                 let path = primary_nav.borrow().current.clone();
