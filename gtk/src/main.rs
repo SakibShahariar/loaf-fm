@@ -72,6 +72,8 @@ fn build_ui(app: &adw::Application) {
 
     let show_hidden = gtk::ToggleButton::with_label("Show Hidden");
     show_hidden.set_tooltip_text(Some("Show hidden files and folders"));
+    let show_backups = gtk::ToggleButton::with_label("Show Backups");
+    show_backups.set_tooltip_text(Some("Show editor backup files ending in ~"));
 
     let grid_view_button = gtk::ToggleButton::with_label("Grid");
     let list_view_button = gtk::ToggleButton::with_label("List");
@@ -91,6 +93,7 @@ fn build_ui(app: &adw::Application) {
     toolbar.set_margin_bottom(8);
     toolbar.append(&search);
     toolbar.append(&show_hidden);
+    toolbar.append(&show_backups);
     toolbar.append(&sort_by);
     toolbar.append(&sort_direction);
     toolbar.append(&grid_view_button);
@@ -322,15 +325,18 @@ fn build_ui(app: &adw::Application) {
         let status_label = status.clone();
         let search_entry = search.clone();
         let hidden_toggle = show_hidden.clone();
+        let backup_toggle = show_backups.clone();
         let grid = file_grid.clone();
         let nav = navigation.clone();
         let apply = move || {
             let query = search_entry.text().to_string();
             let reveal_hidden = hidden_toggle.is_active();
+            let reveal_backups = backup_toggle.is_active();
             let (current, total, visible_paths) = {
                 let mut state = nav.borrow_mut();
                 state.view.set_filter(&query);
                 state.view.set_show_hidden(reveal_hidden);
+                state.view.set_show_backup(reveal_backups);
                 let paths = state.view.visible_entries()
                     .map(|entry| PathBuf::from(&entry.path))
                     .collect::<std::collections::HashSet<_>>();
@@ -361,8 +367,10 @@ fn build_ui(app: &adw::Application) {
             status_label.set_text(&summary);
         };
         let apply_search = apply.clone();
+        let apply_hidden = apply.clone();
         search.connect_search_changed(move |_| apply_search());
-        show_hidden.connect_toggled(move |_| apply());
+        show_hidden.connect_toggled(move |_| apply_hidden());
+        show_backups.connect_toggled(move |_| apply());
     }
 
 
