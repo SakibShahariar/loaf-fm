@@ -499,7 +499,7 @@ fn build_ui(app: &adw::Application) {
     pane_split.set_position(455);
     secondary_area.set_visible(false);
 
-    let tab_seed = Rc::new(RefCell::new(None::<PathBuf>));
+    let tab_seed = Rc::new(RefCell::new(None::<(PathBuf, FileViewState)>));
     let split_initialized = Rc::new(Cell::new(false));
     {
         let primary_nav = navigation.clone();
@@ -758,7 +758,8 @@ fn build_ui(app: &adw::Application) {
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::t {
-                *seed.borrow_mut() = Some(nav.borrow().current.clone());
+                let state = nav.borrow();
+                *seed.borrow_mut() = Some((state.current.clone(), state.view.clone()));
                 return gtk::glib::Propagation::Proceed;
             }
             if modifiers.contains(gtk::gdk::ModifierType::ALT_MASK) && key == gtk::gdk::Key::Up {
@@ -955,7 +956,11 @@ fn build_ui(app: &adw::Application) {
         let refresh = refresh_view.clone();
         let seed = tab_seed.clone();
         add_tab.connect_clicked(move |_| {
-            let target = seed.borrow_mut().take().unwrap_or_else(|| nav.borrow().current.clone());
+            let (target, mut inherited_view) = seed.borrow_mut().take().unwrap_or_else(|| {
+                let state = nav.borrow();
+                (state.current.clone(), state.view.clone())
+            });
+            inherited_view.clear_selection();
             let (index, tab_id) = {
                 let mut state = nav.borrow_mut();
                 let tab_id = state.next_tab_id;
@@ -963,8 +968,6 @@ fn build_ui(app: &adw::Application) {
                 state.tabs.push(target.clone());
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
-                let mut inherited_view = state.view.clone();
-                inherited_view.clear_selection();
                 state.tab_views.push(inherited_view);
                 state.tab_ids.push(tab_id);
                 state.active_tab = state.tabs.len() - 1;
