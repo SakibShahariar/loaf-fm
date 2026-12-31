@@ -663,7 +663,11 @@ fn build_ui(app: &adw::Application) {
                 list.unselect_all();
                 grid.unselect_all();
                 gtk::glib::Propagation::Stop
-            } else if key == gtk::gdk::Key::space {
+            } else if key == gtk::gdk::Key::space
+                && !parent_window.focus().is_some_and(|focus| {
+                    focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>()
+                })
+            {
                 let target = {
                     let state = nav.borrow();
                     state.view.visible_entries()
