@@ -274,9 +274,9 @@ fn build_ui(app: &adw::Application) {
 
     {
         let nav = navigation.clone();
-        let parent = window.clone();
+        let parent = window.downgrade();
         preview_button.connect_clicked(move |_| {
-            if let Some(path) = selected_preview_path(&nav) {
+            if let (Some(parent), Some(path)) = (parent.upgrade(), selected_preview_path(&nav)) {
                 show_quick_look(&parent, &path);
             }
         });
@@ -645,7 +645,7 @@ fn build_ui(app: &adw::Application) {
         let refresh = refresh_view.clone();
         let list = file_list.clone();
         let grid = file_grid.clone();
-        let parent_window = window.clone();
+        let parent_window = window.downgrade();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::l {
@@ -677,13 +677,13 @@ fn build_ui(app: &adw::Application) {
                 grid.unselect_all();
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::space
-                && !parent_window.focus().is_some_and(|focus| {
+                && !parent_window.upgrade().and_then(|parent| parent.focus()).is_some_and(|focus| {
                     focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>()
                 })
             {
                 let target = selected_preview_path(&nav);
-                if let Some(path) = target {
-                    show_quick_look(&parent_window, &path);
+                if let (Some(parent), Some(path)) = (parent_window.upgrade(), target) {
+                    show_quick_look(&parent, &path);
                     gtk::glib::Propagation::Stop
                 } else {
                     gtk::glib::Propagation::Proceed
