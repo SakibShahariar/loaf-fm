@@ -444,6 +444,25 @@ fn build_ui(app: &adw::Application) {
     secondary_toolbar.append(&secondary_hidden);
     secondary_toolbar.append(&secondary_sort);
     secondary_toolbar.append(&secondary_direction);
+    let secondary_columns = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    secondary_columns.set_margin_start(12);
+    secondary_columns.set_margin_end(12);
+    secondary_columns.set_margin_top(4);
+    secondary_columns.set_margin_bottom(4);
+    let secondary_name_heading = gtk::Label::new(Some("Name"));
+    secondary_name_heading.set_xalign(0.0);
+    secondary_name_heading.set_hexpand(true);
+    secondary_name_heading.add_css_class("dim-label");
+    secondary_name_heading.add_css_class("caption");
+    secondary_columns.append(&secondary_name_heading);
+    for (label, width, align) in [("Type", 90, 0.0), ("Modified", 125, 1.0), ("Size", 82, 1.0)] {
+        let heading = gtk::Label::new(Some(label));
+        heading.set_width_request(width);
+        heading.set_xalign(align);
+        heading.add_css_class("dim-label");
+        heading.add_css_class("caption");
+        secondary_columns.append(&heading);
+    }
     let secondary_list_scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
@@ -462,6 +481,7 @@ fn build_ui(app: &adw::Application) {
     secondary_status.set_margin_bottom(6);
     secondary_area.append(&secondary_header);
     secondary_area.append(&secondary_toolbar);
+    secondary_area.append(&secondary_columns);
     secondary_area.append(&secondary_list_scroll);
     secondary_area.append(&secondary_status);
 
