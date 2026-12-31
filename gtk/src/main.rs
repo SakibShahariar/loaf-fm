@@ -1032,6 +1032,34 @@ fn render_files(
         }
     }
 
+    if count == 0 && total > 0 {
+        let message = if filter_active {
+            "No matching files"
+        } else {
+            "No visible files — try Show Hidden or Show Backups"
+        };
+        let row = gtk::ListBoxRow::new();
+        row.set_selectable(false);
+        row.set_activatable(false);
+        let label = gtk::Label::new(Some(message));
+        label.add_css_class("dim-label");
+        label.set_margin_top(24);
+        label.set_margin_bottom(24);
+        row.set_child(Some(&label));
+        list.append(&row);
+
+        if let Some(grid) = grid.as_ref() {
+            let placeholder = gtk::FlowBoxChild::new();
+            let label = gtk::Label::new(Some(message));
+            label.add_css_class("dim-label");
+            label.set_size_request(240, 120);
+            label.set_halign(gtk::Align::Center);
+            label.set_valign(gtk::Align::Center);
+            placeholder.set_child(Some(&label));
+            grid.insert(&placeholder, -1);
+        }
+    }
+
     if total == 0 {
         let row = gtk::ListBoxRow::new();
         row.set_selectable(false);
