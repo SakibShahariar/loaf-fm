@@ -117,6 +117,9 @@ fn build_ui(app: &adw::Application) {
     toolbar.append(&sort_direction);
     toolbar.append(&grid_view_button);
     toolbar.append(&list_view_button);
+    let preview_button = gtk::Button::with_label("Preview");
+    preview_button.set_tooltip_text(Some("Preview selected item (Space)"));
+    toolbar.append(&preview_button);
 
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
     content.set_wide_handle(true);
@@ -265,6 +268,16 @@ fn build_ui(app: &adw::Application) {
                 let current = state.current.clone();
                 drop(state);
                 sync_list_selection(&list, &selected, &current);
+            }
+        });
+    }
+
+    {
+        let nav = navigation.clone();
+        let parent = window.clone();
+        preview_button.connect_clicked(move |_| {
+            if let Some(path) = selected_preview_path(&nav) {
+                show_quick_look(&parent, &path);
             }
         });
     }
@@ -668,12 +681,7 @@ fn build_ui(app: &adw::Application) {
                     focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>()
                 })
             {
-                let target = {
-                    let state = nav.borrow();
-                    state.view.visible_entries()
-                        .find(|entry| state.view.selected_paths().contains(Path::new(&entry.path)))
-                        .map(|entry| PathBuf::from(&entry.path))
-                };
+                let target = selected_preview_path(&nav);
                 if let Some(path) = target {
                     show_quick_look(&parent_window, &path);
                     gtk::glib::Propagation::Stop
@@ -703,6 +711,13 @@ fn build_ui(app: &adw::Application) {
     window.present();
 }
 
+
+fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
+    let state = nav.borrow();
+    state.view.visible_entries()
+        .find(|entry| state.view.selected_paths().contains(Path::new(&entry.path)))
+        .map(|entry| PathBuf::from(&entry.path))
+}
 
 fn show_quick_look(parent: &gtk::Window, path: &Path) {
     let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("Preview");
