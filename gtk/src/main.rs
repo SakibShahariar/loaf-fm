@@ -2779,79 +2779,41 @@ fn choose_transfer_destination(
                 return;
             }
 
-            let total = transfers.len();
             let destination_is_current = nav.borrow().current == destination_dir;
-            let worker_transfers = transfers;
-            let (sender, receiver) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let mut completed = 0usize;
-                let mut failed = 0usize;
-                let mut first_error = None;
-                for (source, destination) in worker_transfers {
-                    let result = if is_move {
-                        loaf_core::fsops::move_path(
-                            &source,
-                            &destination,
-                            &loaf_core::fsops::Silent,
-                        )
-                    } else {
-                        loaf_core::fsops::copy_tree(
-                            &source,
-                            &destination,
-                            &loaf_core::fsops::Silent,
-                        )
-                    };
-                    match result {
-                        Ok(()) => completed += 1,
-                        Err(error) => {
-                            failed += 1;
-                            if first_error.is_none() {
-                                first_error = Some(format!("{}: {error}", source.display()));
-                            }
-                        }
-                    }
-                }
-                let _ = sender.send((completed, failed, skipped, first_error));
-            });
-
-            status.set_text(&format!(
-                "{} {total} item(s)…",
-                if is_move { "Moving" } else { "Copying" }
-            ));
             let nav = nav.clone();
             let list = list.clone();
             let location = location.clone();
             let status = status.clone();
-            gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
-                match receiver.try_recv() {
-                    Ok((completed, failed, skipped, first_error)) => {
-                        if completed > 0 && (is_move || destination_is_current) {
-                            let current = nav.borrow().current.clone();
-                            populate_files(&list, &current, &nav, &location, &status);
-                        }
-                        let verb = if is_move { "Moved" } else { "Copied" };
-                        let summary = if failed == 0 && skipped == 0 {
-                            format!("{verb} {completed} item(s) successfully")
-                        } else {
-                            format!(
-                                "{verb} {completed} of {} item(s); {failed} failed, {skipped} skipped",
-                                total + skipped
-                            )
-                        };
-                        if let Some(error) = first_error {
-                            status.set_text(&format!("{summary}. First error: {error}"));
-                        } else {
-                            status.set_text(&summary);
-                        }
-                        gtk::glib::ControlFlow::Break
+            let parent = parent.clone();
+            let selected_count = sources.len();
+            start_transfer_with_progress(
+                &parent,
+                transfers,
+                is_move,
+                selected_count,
+                skipped,
+                move |completed, failed, skipped, was_cancelled, first_error| {
+                    if completed > 0 && (is_move || destination_is_current) {
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        status.set_text("The file operation stopped unexpectedly");
-                        gtk::glib::ControlFlow::Break
+                    let verb = if is_move { "Moved" } else { "Copied" };
+                    let summary = if was_cancelled {
+                        format!("{verb} {completed} item(s) before cancellation; {failed} failed, {skipped} skipped")
+                    } else if failed == 0 && skipped == 0 {
+                        format!("{verb} {completed} item(s) successfully")
+                    } else {
+                        format!(
+                            "{verb} {completed} of {selected_count} selected item(s); {failed} failed, {skipped} skipped"
+                        )
+                    };
+                    if let Some(error) = first_error {
+                        status.set_text(&format!("{summary}. First error: {error}"));
+                    } else {
+                        status.set_text(&summary);
                     }
-                }
-            });
+                },
+            );
         }
     });
     chooser.show();
@@ -2885,6 +2847,154 @@ impl loaf_core::fsops::Monitor for GtkTransferMonitor {
                 .into_owned();
         }
     }
+}
+
+
+fn start_transfer_with_progress(
+    parent: &gtk::Window,
+    transfers: Vec<(PathBuf, PathBuf)>,
+    is_move: bool,
+    selected_count: usize,
+    skipped: usize,
+    on_complete: impl Fn(usize, usize, usize, bool, Option<String>) + 'static,
+) {
+    let total = transfers.len();
+    let monitor = GtkTransferMonitor::new();
+    let worker_monitor = monitor.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let sources: Vec<PathBuf> = transfers.iter().map(|(source, _)| source.clone()).collect();
+        let measured = loaf_core::fsops::measure_detailed(&sources, &worker_monitor);
+        let total_bytes = measured.bytes;
+        let _ = sender.send(("measured", total_bytes, 0usize, 0usize, None::<String>));
+        if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
+            let _ = sender.send(("cancelled", total_bytes, 0, 0, None));
+            return;
+        }
+        let mut completed = 0usize;
+        let mut failed = 0usize;
+        let mut first_error = None;
+        for (source, destination) in transfers {
+            if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
+                break;
+            }
+            let result = if is_move {
+                loaf_core::fsops::move_path(&source, &destination, &worker_monitor)
+            } else {
+                loaf_core::fsops::copy_tree(&source, &destination, &worker_monitor)
+            };
+            match result {
+                Ok(()) => completed += 1,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted
+                    && loaf_core::fsops::Monitor::cancelled(&worker_monitor) => break,
+                Err(error) => {
+                    failed += 1;
+                    if first_error.is_none() {
+                        first_error = Some(format!("{}: {error}", source.display()));
+                    }
+                }
+            }
+        }
+        let outcome = if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
+            "cancelled"
+        } else {
+            "finished"
+        };
+        let _ = sender.send((outcome, total_bytes, completed, failed, first_error));
+    });
+
+    let progress_window = gtk::Window::builder()
+        .title(if is_move { "Moving files" } else { "Copying files" })
+        .transient_for(parent)
+        .default_width(420)
+        .modal(true)
+        .deletable(false)
+        .build();
+    let progress_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    progress_box.set_margin_top(18);
+    progress_box.set_margin_bottom(18);
+    progress_box.set_margin_start(18);
+    progress_box.set_margin_end(18);
+    let progress_title = gtk::Label::new(Some(&format!(
+        "{} {total} item(s)",
+        if is_move { "Moving" } else { "Copying" }
+    )));
+    progress_title.set_xalign(0.0);
+    let progress_detail = gtk::Label::new(Some("Preparing transfer…"));
+    progress_detail.set_xalign(0.0);
+    progress_detail.add_css_class("dim-label");
+    let progress_bar = gtk::ProgressBar::new();
+    progress_bar.set_show_text(true);
+    progress_bar.set_text(Some("Preparing…"));
+    let cancel_button = gtk::Button::with_label("Cancel");
+    cancel_button.set_halign(gtk::Align::End);
+    progress_box.append(&progress_title);
+    progress_box.append(&progress_detail);
+    progress_box.append(&progress_bar);
+    progress_box.append(&cancel_button);
+    progress_window.set_child(Some(&progress_box));
+    {
+        let cancelled = monitor.cancelled.clone();
+        cancel_button.connect_clicked(move |button| {
+            cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+            button.set_sensitive(false);
+            button.set_label("Cancelling…");
+        });
+    }
+    progress_window.present();
+
+    let bytes_done = monitor.bytes_done.clone();
+    let current = monitor.current.clone();
+    let cancelled = monitor.cancelled.clone();
+    let mut total_bytes = None::<u64>;
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(total) = total_bytes {
+            if total > 0 {
+                progress_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
+                progress_bar.set_text(Some(&format!(
+                    "{} / {}",
+                    format_size(done.min(total)),
+                    format_size(total)
+                )));
+            } else {
+                progress_bar.pulse();
+                progress_bar.set_text(Some("Processing files…"));
+            }
+            let name = current.lock().ok().map(|value| value.clone()).unwrap_or_default();
+            if name.is_empty() {
+                progress_detail.set_text("Processing files…");
+            } else {
+                progress_detail.set_text(&format!("Current item: {name}"));
+            }
+        }
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            progress_detail.set_text("Cancelling safely and cleaning up incomplete copies…");
+        }
+        match receiver.try_recv() {
+            Ok(("measured", bytes, _, _, _)) => {
+                total_bytes = Some(bytes);
+                progress_detail.set_text("Transfer in progress…");
+                if bytes == 0 {
+                    progress_bar.pulse();
+                    progress_bar.set_text(Some("Processing files…"));
+                }
+                gtk::glib::ControlFlow::Continue
+            }
+            Ok((outcome, _bytes, completed, failed, first_error)) => {
+                let was_cancelled = outcome == "cancelled";
+                on_complete(completed, failed, skipped, was_cancelled, first_error);
+                progress_window.close();
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                on_complete(0, total, skipped, false, Some("The file operation stopped unexpectedly".to_string()));
+                progress_window.close();
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn transfer_between_panes(
