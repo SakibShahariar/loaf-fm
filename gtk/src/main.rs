@@ -12,16 +12,18 @@ struct SecondarySnapshot {
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
     view: FileViewState,
+    visible: bool,
 }
 impl SecondarySnapshot {
     fn from_navigation(nav: &Navigation) -> Self {
-        Self { current: nav.current.clone(), back: nav.back.clone(), forward: nav.forward.clone(), view: nav.view.clone() }
+        Self { current: nav.current.clone(), back: nav.back.clone(), forward: nav.forward.clone(), view: nav.view.clone(), visible: nav.split_visible }
     }
     fn restore_into(&self, nav: &mut Navigation) {
         nav.current = self.current.clone();
         nav.back = self.back.clone();
         nav.forward = self.forward.clone();
         nav.view = self.view.clone();
+        nav.split_visible = self.visible;
     }
 }
 #[derive(Default)]
@@ -30,6 +32,7 @@ struct Navigation {
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
     view: FileViewState,
+    split_visible: bool,
     grid: Option<gtk::FlowBox>,
     tabs: Vec<PathBuf>,
     tab_back: Vec<Vec<PathBuf>>,
@@ -77,7 +80,7 @@ fn build_ui(app: &adw::Application) {
         tab_secondary: vec![{
             let mut view = FileViewState::default();
             view.set_presentation(Presentation::List);
-            SecondarySnapshot { current: home.clone(), back: Vec::new(), forward: Vec::new(), view }
+            SecondarySnapshot { current: home.clone(), back: Vec::new(), forward: Vec::new(), view, visible: false }
         }],
         tab_ids: vec![1],
         next_tab_id: 2,
@@ -557,6 +560,7 @@ fn build_ui(app: &adw::Application) {
         split_toggle.connect_toggled(move |button| {
             let visible = button.is_active();
             button.set_label(if visible { "Hide Split" } else { "Split" });
+            secondary.borrow_mut().split_visible = visible;
             area.set_visible(visible);
             if visible && !initialized.get() {
                 let path = primary_nav.borrow().current.clone();
@@ -967,6 +971,7 @@ fn build_ui(app: &adw::Application) {
         let back = secondary_back.clone();
         let forward = secondary_forward.clone();
         let up = secondary_up.clone();
+        let split = split_toggle.clone();
         move || {
             let state = nav.borrow();
             let current = state.current.clone();
@@ -974,10 +979,12 @@ fn build_ui(app: &adw::Application) {
             let show_hidden = state.view.show_hidden();
             let show_backups = state.view.show_backup();
             let spec = state.view.sort().clone();
+            let split_visible = state.split_visible;
             back.set_sensitive(!state.back.is_empty());
             forward.set_sensitive(!state.forward.is_empty());
             up.set_sensitive(current.parent().is_some());
             drop(state);
+            split.set_active(split_visible);
             entry.set_text(&current.to_string_lossy());
             if search_entry.text().as_str() != filter {
                 search_entry.set_text(&filter);
