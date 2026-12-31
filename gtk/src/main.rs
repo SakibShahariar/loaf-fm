@@ -16,6 +16,7 @@ struct Navigation {
     tabs: Vec<PathBuf>,
     tab_back: Vec<Vec<PathBuf>>,
     tab_forward: Vec<Vec<PathBuf>>,
+    tab_views: Vec<FileViewState>,
     tab_labels: Vec<gtk::Label>,
     active_tab: usize,
 }
@@ -42,6 +43,7 @@ fn build_ui(app: &adw::Application) {
         tabs: vec![home.clone()],
         tab_back: vec![Vec::new()],
         tab_forward: vec![Vec::new()],
+        tab_views: vec![FileViewState::default()],
         active_tab: 0,
         ..Default::default()
     }));
@@ -437,7 +439,9 @@ fn build_ui(app: &adw::Application) {
                     state.tab_back[old] = state.back.clone();
                     state.tab_forward[old] = state.forward.clone();
                 }
+                state.tab_views[old] = state.view.clone();
                 state.active_tab = 0;
+                state.view = state.tab_views.first().cloned().unwrap_or_default();
                 state.back = state.tab_back.first().cloned().unwrap_or_default();
                 state.forward = state.tab_forward.first().cloned().unwrap_or_default();
                 state.tabs.first().cloned().unwrap_or_else(|| state.current.clone())
@@ -462,6 +466,7 @@ fn build_ui(app: &adw::Application) {
                 state.tabs.push(target.clone());
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
+                state.tab_views.push(state.view.clone());
                 state.active_tab = state.tabs.len() - 1;
                 state.back.clear();
                 state.forward.clear();
@@ -485,7 +490,9 @@ fn build_ui(app: &adw::Application) {
                         state.tab_back[old] = state.back.clone();
                         state.tab_forward[old] = state.forward.clone();
                     }
+                    state.tab_views[old] = state.view.clone();
                     state.active_tab = index;
+                    state.view = state.tab_views.get(index).cloned().unwrap_or_default();
                     state.back = state.tab_back.get(index).cloned().unwrap_or_default();
                     state.forward = state.tab_forward.get(index).cloned().unwrap_or_default();
                     state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone())
