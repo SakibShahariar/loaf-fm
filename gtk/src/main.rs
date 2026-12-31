@@ -458,6 +458,7 @@ fn build_ui(app: &adw::Application) {
         let location_entry = location.clone();
         let status_label = status.clone();
         let buttons_for_initial = tab_buttons.clone();
+        let refresh_tab = refresh_view.clone();
         initial_tab.connect_clicked(move |_| {
             let (target, restored_view) = {
                 let mut state = nav.borrow_mut();
@@ -477,8 +478,7 @@ fn build_ui(app: &adw::Application) {
             set_active_tab_button(&buttons_for_initial, 0);
             navigate(&nav, &target, false);
             nav.borrow_mut().view = restored_view;
-            location_entry.set_text(&target.to_string_lossy());
-            populate_files(&list, &target, &nav, &location_entry, &status_label);
+            refresh_tab();
         });
     }
     {
@@ -488,6 +488,7 @@ fn build_ui(app: &adw::Application) {
         let status_label = status.clone();
         let strip = tab_strip.clone();
         let buttons = tab_buttons.clone();
+        let refresh_new_tab = refresh_view.clone();
         add_tab.connect_clicked(move |_| {
             let target = nav.borrow().current.clone();
             let index = {
@@ -513,6 +514,7 @@ fn build_ui(app: &adw::Application) {
             let location_for_button = location_entry.clone();
             let status_for_button = status_label.clone();
             let buttons_for_button = buttons.clone();
+            let refresh_switched_tab = refresh_new_tab.clone();
             button.connect_clicked(move |_| {
                 let (target, restored_view) = {
                     let mut state = nav_for_button.borrow_mut();
@@ -532,8 +534,7 @@ fn build_ui(app: &adw::Application) {
                 set_active_tab_button(&buttons_for_button, index);
                 navigate(&nav_for_button, &target, false);
                 nav_for_button.borrow_mut().view = restored_view;
-                location_for_button.set_text(&target.to_string_lossy());
-                populate_files(&list_for_button, &target, &nav_for_button, &location_for_button, &status_for_button);
+                refresh_switched_tab();
             });
             strip.insert_child_after(&button, buttons.borrow().last());
             buttons.borrow_mut().push(button);
