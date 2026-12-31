@@ -16,6 +16,7 @@ struct Navigation {
     tabs: Vec<PathBuf>,
     tab_back: Vec<Vec<PathBuf>>,
     tab_forward: Vec<Vec<PathBuf>>,
+    tab_labels: Vec<gtk::Label>,
     active_tab: usize,
 }
 
@@ -414,10 +415,13 @@ fn build_ui(app: &adw::Application) {
     add_tab.set_tooltip_text(Some("New tab (Ctrl+T)"));
     tab_strip.append(&add_tab);
 
-    let initial_tab = gtk::Button::with_label("Home");
+    let initial_tab = gtk::Button::new();
+    let initial_tab_label = gtk::Label::new(Some("Home"));
+    initial_tab.set_child(Some(&initial_tab_label));
     initial_tab.add_css_class("pill");
     tab_strip.prepend(&initial_tab);
     tab_buttons.borrow_mut().push(initial_tab.clone());
+    navigation.borrow_mut().tab_labels.push(initial_tab_label);
     {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -460,8 +464,11 @@ fn build_ui(app: &adw::Application) {
                 state.forward.clear();
                 state.active_tab
             };
-            let button = gtk::Button::with_label(&format!("Tab {}", index + 1));
+            let button = gtk::Button::new();
+            let tab_label = gtk::Label::new(Some(&tab_title(&target)));
+            button.set_child(Some(&tab_label));
             button.add_css_class("pill");
+            nav.borrow_mut().tab_labels.push(tab_label);
             let nav_for_button = nav.clone();
             let list_for_button = list.clone();
             let location_for_button = location_entry.clone();
@@ -1136,6 +1143,19 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.forward.clear();
     }
     state.current = path.to_path_buf();
+    let active = state.active_tab;
+    if let Some(label) = state.tab_labels.get(active) {
+        label.set_text(&tab_title(path));
+    }
+}
+
+
+fn tab_title(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| path.to_str().unwrap_or("/"))
+        .to_string()
 }
 
 fn populate_files(
