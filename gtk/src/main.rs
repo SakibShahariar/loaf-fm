@@ -1152,7 +1152,6 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.forward.clear();
     }
     state.current = path.to_path_buf();
-    let active = state.active_tab;
     if let Some(label) = state.tab_labels.get(active) {
         label.set_text(&tab_title(path));
     }
