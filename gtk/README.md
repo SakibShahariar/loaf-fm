@@ -49,7 +49,7 @@ classification, smart filtering, and natural sorting.
 This remains an incremental port, not feature parity yet. The Qt application is
 the behavioral reference. The GTK grid/list surfaces now share path-based view
 state, but richer sort/group controls, persistent view preferences, drag/range
-selection polish, split panes, video/PDF previews, device workflows,
+selection polish, video/PDF previews, device workflows,
 settings, and the advanced editor still need dedicated GTK implementations.
 The core crate will continue to absorb UI-independent services so both frontends
 can converge on the same tested behavior without changing the Qt frontend.
