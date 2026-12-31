@@ -1,5 +1,7 @@
 # Build outputs & environments
 /target/
+/gtk/target/
+/crates/loaf-core/target/
 result
 .direnv/
 .envrc
