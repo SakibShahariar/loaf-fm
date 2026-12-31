@@ -34,6 +34,7 @@ maintaining a second implementation of file classification and natural sorting.
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder search and a Show Hidden toggle
 - multi-row selection and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
+- single-click selection and double-click activation, with Enter support through GTK's row activation
 - open files with the desktop's default application
 - Rename, Copy to…, Move to…, and Move to Trash context actions
 - copy/move operations reuse Loaf's existing filesystem transfer engine
