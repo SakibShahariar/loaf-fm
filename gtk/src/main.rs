@@ -481,6 +481,11 @@ fn populate_files(
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
+    if let Some(grid) = nav.borrow().grid.as_ref() {
+        while let Some(child) = grid.first_child() {
+            grid.remove(&child);
+        }
+    }
     status.set_text("Loading…");
     let request_id = NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let request_key = format!("loaf-load-{request_id}");
@@ -547,6 +552,12 @@ fn render_files(
     status: &gtk::Label,
 ) {
     nav.borrow_mut().view.set_entries(items.clone());
+    let grid = nav.borrow().grid.clone();
+    if let Some(grid) = grid.as_ref() {
+        while let Some(child) = grid.first_child() {
+            grid.remove(&child);
+        }
+    }
     let items = nav.borrow().view.entries().to_vec();
     let selected_paths = nav.borrow().view.selected_paths().clone();
     let total = items.len();
@@ -725,6 +736,47 @@ fn render_files(
         if restore_selection {
             list.select_row(Some(&row));
         }
+
+        if let Some(grid) = grid.as_ref() {
+            let child = gtk::FlowBoxChild::new();
+            child.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
+            child.set_tooltip_text(Some(&entry.name));
+            child.set_visible(!entry.is_hidden);
+
+            let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            card.set_size_request(132, 124);
+            card.set_halign(gtk::Align::Fill);
+            card.set_valign(gtk::Align::Fill);
+            card.set_margin_top(10);
+            card.set_margin_bottom(10);
+            card.set_margin_start(8);
+            card.set_margin_end(8);
+            card.add_css_class("card");
+
+            let icon = gtk::Image::from_icon_name(entry.system_icon);
+            icon.set_pixel_size(56);
+            icon.set_halign(gtk::Align::Center);
+            icon.set_valign(gtk::Align::Center);
+            icon.set_vexpand(true);
+
+            let title = gtk::Label::new(Some(&entry.name));
+            title.set_xalign(0.5);
+            title.set_justify(gtk::Justification::Center);
+            title.set_wrap(true);
+            title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            title.set_lines(2);
+            title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            title.set_max_width_chars(18);
+
+            card.append(&icon);
+            card.append(&title);
+            child.set_child(Some(&card));
+            attach_grid_actions(&child, &path, nav, location, status, list);
+            grid.append(&child);
+            if restore_selection {
+                grid.select_child(&child);
+            }
+        }
     }
 
     if total == 0 {
@@ -756,6 +808,97 @@ fn render_files(
         format!("{count} items")
     };
     status.set_text(&summary);
+}
+
+
+fn attach_grid_actions(
+    child: &gtk::FlowBoxChild,
+    path: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+    list: &gtk::ListBox,
+) {
+    let popover = gtk::Popover::new();
+    let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    menu.set_margin_top(6);
+    menu.set_margin_bottom(6);
+    menu.set_margin_start(6);
+    menu.set_margin_end(6);
+    let rename_button = gtk::Button::with_label("Rename…");
+    let copy_button = gtk::Button::with_label("Copy to…");
+    let move_button = gtk::Button::with_label("Move to…");
+    let trash_button = gtk::Button::with_label("Move to Trash");
+    for button in [&rename_button, &copy_button, &move_button, &trash_button] {
+        button.add_css_class("flat");
+        menu.append(button);
+    }
+    popover.set_child(Some(&menu));
+    popover.set_parent(child);
+
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(3);
+    gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let popover_for_gesture = popover.clone();
+    gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
+    child.add_controller(gesture);
+
+    let target = path.to_path_buf();
+    let nav_ref = nav.clone();
+    let location_ref = location.clone();
+    let list_ref = list.clone();
+    let status_ref = status.clone();
+    let rename_target = target.clone();
+    let rename_nav = nav_ref.clone();
+    let rename_list = list_ref.clone();
+    let rename_location = location_ref.clone();
+    let rename_status = status_ref.clone();
+    let rename_window = list.root().and_downcast::<gtk::Window>();
+    rename_button.connect_clicked(move |_| {
+        if let Some(window) = rename_window.as_ref() {
+            show_rename_dialog(window, &rename_target, &rename_nav, &rename_list, &rename_location, &rename_status);
+        }
+    });
+
+    let copy_target = target.clone();
+    let copy_nav = nav_ref.clone();
+    let copy_list = list_ref.clone();
+    let copy_location = location_ref.clone();
+    let copy_status = status_ref.clone();
+    let copy_window = list.root().and_downcast::<gtk::Window>();
+    copy_button.connect_clicked(move |_| {
+        if let Some(window) = copy_window.as_ref() {
+            choose_transfer_destination(window, &copy_target, false, &copy_nav, &copy_list, &copy_location, &copy_status);
+        }
+    });
+
+    let move_target = target.clone();
+    let move_nav = nav_ref.clone();
+    let move_list = list_ref.clone();
+    let move_location = location_ref.clone();
+    let move_status = status_ref.clone();
+    let move_window = list.root().and_downcast::<gtk::Window>();
+    move_button.connect_clicked(move |_| {
+        if let Some(window) = move_window.as_ref() {
+            choose_transfer_destination(window, &move_target, true, &move_nav, &move_list, &move_location, &move_status);
+        }
+    });
+
+    let trash_target = target;
+    let trash_nav = nav_ref;
+    let trash_list = list_ref;
+    let trash_location = location_ref;
+    let trash_status = status_ref;
+    trash_button.connect_clicked(move |_| {
+        match loaf_core::trash::trash(&trash_target) {
+            Ok(_) => {
+                let current = trash_nav.borrow().current.clone();
+                populate_files(&trash_list, &current, &trash_nav, &trash_location, &trash_status);
+                trash_status.set_text("Moved to Trash");
+            }
+            Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
+        }
+    });
 }
 
 fn show_rename_dialog(
