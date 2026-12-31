@@ -420,6 +420,8 @@ fn build_ui(app: &adw::Application) {
     let secondary_swap = gtk::Button::with_label("Swap");
     secondary_swap.set_tooltip_text(Some("Swap the folders and navigation histories between panes"));
     secondary_swap.add_css_class("flat");
+    let secondary_hidden = gtk::ToggleButton::with_label("Hidden");
+    secondary_hidden.set_tooltip_text(Some("Show hidden files in the second pane"));
     let secondary_location = gtk::Entry::builder()
         .hexpand(true)
         .placeholder_text("Second pane location")
@@ -432,6 +434,7 @@ fn build_ui(app: &adw::Application) {
     secondary_header.append(&secondary_refresh);
     secondary_header.append(&secondary_match);
     secondary_header.append(&secondary_swap);
+    secondary_header.append(&secondary_hidden);
     let secondary_list_scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
@@ -626,6 +629,29 @@ fn build_ui(app: &adw::Application) {
             entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &entry, &status_label);
             list.grab_focus();
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        secondary_hidden.connect_toggled(move |button| {
+            let items = {
+                let mut state = nav.borrow_mut();
+                state.view.set_show_hidden(button.is_active());
+                let visible: std::collections::HashSet<PathBuf> = state.view.visible_entries()
+                    .map(|item| PathBuf::from(&item.path))
+                    .collect();
+                let selected = state.view.selected_paths().clone();
+                for path in selected {
+                    if !visible.contains(&path) {
+                        state.view.deselect(path);
+                    }
+                }
+                state.view.entries().to_vec()
+            };
+            render_files(&list, items, &nav, &entry, &status_label);
         });
     }
     {
