@@ -398,8 +398,8 @@ fn build_ui(app: &adw::Application) {
         }
     };
 
-    // Tabs keep independent locations and navigation histories while reusing
-    // the same file view widgets. Switching tabs never creates another window.
+    // Tabs keep separate folder locations while reusing the file view widgets.
+    // Switching tabs never creates another window.
     let tab_strip = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     tab_strip.set_margin_start(12);
     tab_strip.set_margin_end(12);
@@ -744,9 +744,13 @@ fn build_ui(app: &adw::Application) {
         let list = file_list.clone();
         let grid = file_grid.clone();
         let parent_window = window.downgrade();
+        let add_tab_shortcut = add_tab.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
-            if control && key == gtk::gdk::Key::l {
+            if control && key == gtk::gdk::Key::t {
+                add_tab_shortcut.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control && key == gtk::gdk::Key::l {
                 location_entry.grab_focus();
                 location_entry.select_region(0, -1);
                 gtk::glib::Propagation::Stop
