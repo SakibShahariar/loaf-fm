@@ -441,6 +441,12 @@ fn build_ui(app: &adw::Application) {
     secondary_header.append(&secondary_location);
     secondary_header.append(&secondary_refresh);
     let secondary_toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let secondary_search = gtk::SearchEntry::builder()
+        .placeholder_text("Search second pane")
+        .hexpand(true)
+        .build();
+    secondary_search.set_width_request(150);
+    secondary_toolbar.append(&secondary_search);
     secondary_toolbar.append(&secondary_match);
     secondary_toolbar.append(&secondary_swap);
     secondary_toolbar.append(&secondary_hidden);
@@ -698,6 +704,20 @@ fn build_ui(app: &adw::Application) {
         sort.connect_selected_notify(move |_| apply_dropdown());
         let apply_direction = apply.clone();
         direction.connect_toggled(move |_| apply_direction());
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        secondary_search.connect_search_changed(move |search| {
+            let items = {
+                let mut state = nav.borrow_mut();
+                state.view.set_filter(&search.text());
+                state.view.entries().to_vec()
+            };
+            render_files(&list, items, &nav, &entry, &status_label);
+        });
     }
     {
         let nav = secondary_nav.clone();
