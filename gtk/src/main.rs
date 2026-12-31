@@ -1142,8 +1142,9 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
         state.tab_forward.push(Vec::new());
         state.active_tab = 0;
     }
-    if state.active_tab < state.tabs.len() {
-        state.tabs[state.active_tab] = path.to_path_buf();
+    let active = state.active_tab;
+    if active < state.tabs.len() {
+        state.tabs[active] = path.to_path_buf();
     }
     if remember && state.current != path {
         let old = state.current.clone();
