@@ -155,14 +155,12 @@ fi
 # Do not publish a Wayland-hosted Qt application without both native Wayland
 # and X11 platform plugins. linuxdeploy-plugin-qt should collect these from
 # the Qt installation selected by QMAKE; fail the build if it did not.
-if ! find "$APPDIR" -type f \\
-    \( -name 'libqwayland*.so' -o -name 'libqwayland*.so.*' \) -print -quit | grep -q .; then
+if ! find "$APPDIR" -type f -name 'libqwayland*.so*' -print -quit | grep -q .; then
     echo "ERROR: Qt Wayland platform plugin (libqwayland) was not bundled." >&2
     echo "Check QMAKE, QT_PLUGIN_PATH, and the Qt qtwayland module." >&2
     exit 1
 fi
-if ! find "$APPDIR" -type f \\
-    \( -name 'libqxcb.so' -o -name 'libqxcb.so.*' \) -print -quit | grep -q .; then
+if ! find "$APPDIR" -type f -name 'libqxcb.so*' -print -quit | grep -q .; then
     echo "ERROR: Qt XCB platform plugin (libqxcb) was not bundled." >&2
     exit 1
 fi
