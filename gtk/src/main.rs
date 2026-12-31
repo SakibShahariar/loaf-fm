@@ -301,6 +301,12 @@ fn populate_files(
         menu.set_margin_bottom(6);
         menu.set_margin_start(6);
         menu.set_margin_end(6);
+        let copy_button = gtk::Button::with_label("Copy to…");
+        copy_button.add_css_class("flat");
+        menu.append(&copy_button);
+        let move_button = gtk::Button::with_label("Move to…");
+        move_button.add_css_class("flat");
+        menu.append(&move_button);
         let trash_button = gtk::Button::with_label("Move to Trash");
         trash_button.add_css_class("flat");
         menu.append(&trash_button);
@@ -319,6 +325,46 @@ fn populate_files(
         let location_ref = location.clone();
         let list_ref = list.clone();
         let status_ref = status.clone();
+        let copy_target = target.clone();
+        let copy_nav = nav_ref.clone();
+        let copy_list = list_ref.clone();
+        let copy_location = location_ref.clone();
+        let copy_status = status_ref.clone();
+        let copy_window = list.root().and_downcast::<gtk::Window>();
+        copy_button.connect_clicked(move |_| {
+            if let Some(window) = copy_window.as_ref() {
+                choose_transfer_destination(
+                    window,
+                    &copy_target,
+                    false,
+                    &copy_nav,
+                    &copy_list,
+                    &copy_location,
+                    &copy_status,
+                );
+            }
+        });
+
+        let move_target = target.clone();
+        let move_nav = nav_ref.clone();
+        let move_list = list_ref.clone();
+        let move_location = location_ref.clone();
+        let move_status = status_ref.clone();
+        let move_window = list.root().and_downcast::<gtk::Window>();
+        move_button.connect_clicked(move |_| {
+            if let Some(window) = move_window.as_ref() {
+                choose_transfer_destination(
+                    window,
+                    &move_target,
+                    true,
+                    &move_nav,
+                    &move_list,
+                    &move_location,
+                    &move_status,
+                );
+            }
+        });
+
         let trash_target = target.clone();
         let trash_nav = nav_ref.clone();
         let trash_list = list_ref.clone();
@@ -361,6 +407,61 @@ fn populate_files(
     }
 
     status.set_text(&format!("{count} items"));
+}
+
+fn choose_transfer_destination(
+    parent: &gtk::Window,
+    source: &Path,
+    is_move: bool,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let chooser = gtk::FileChooserNative::new(
+        Some(if is_move { "Move to Folder" } else { "Copy to Folder" }),
+        Some(parent),
+        gtk::FileChooserAction::SelectFolder,
+        Some(if is_move { "Move" } else { "Copy" }),
+        Some("Cancel"),
+    );
+    let source = source.to_path_buf();
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    chooser.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let destination_dir = dialog.file().and_then(|file| file.path());
+            if let Some(destination_dir) = destination_dir {
+                let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
+                    status.set_text("Cannot transfer a file with an invalid name");
+                    return;
+                };
+                let destination = loaf_core::fsops::unique_name(&destination_dir, name);
+                let result = if is_move {
+                    loaf_core::fsops::move_path(&source, &destination, &loaf_core::fsops::Silent)
+                } else {
+                    loaf_core::fsops::copy_tree(&source, &destination, &loaf_core::fsops::Silent)
+                };
+                match result {
+                    Ok(()) => {
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
+                        status.set_text(if is_move { "Moved successfully" } else { "Copied successfully" });
+                    }
+                    Err(error) => status.set_text(&format!(
+                        "Could not {} {}: {error}",
+                        if is_move { "move" } else { "copy" },
+                        source.display()
+                    )),
+                }
+            } else {
+                status.set_text("Could not access the selected destination folder");
+            }
+        }
+    });
+    chooser.show();
 }
 
 fn format_size(bytes: u64) -> String {
