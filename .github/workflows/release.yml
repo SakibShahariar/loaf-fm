@@ -85,7 +85,7 @@ jobs:
           host: 'linux'
           target: 'desktop'
           arch: 'gcc_64'
-          modules: 'qtmultimedia qt5compat qtshadertools qtwayland'
+          modules: 'qtmultimedia qt5compat qtshadertools'
           cache: true
 
       - name: Configure Qt tools
@@ -187,7 +187,7 @@ jobs:
           host: 'linux_arm64'
           target: 'desktop'
           arch: 'linux_gcc_arm64'
-          modules: 'qtmultimedia qt5compat qtshadertools qtwayland'
+          modules: 'qtmultimedia qt5compat qtshadertools'
           cache: true
 
       - name: Configure Qt tools
