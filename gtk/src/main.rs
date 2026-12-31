@@ -800,9 +800,15 @@ fn build_ui(app: &adw::Application) {
         let parent_window = window.downgrade();
         let add_tab_shortcut = add_tab.clone();
         let tab_buttons_shortcut = tab_buttons.clone();
+        let tab_strip_shortcut = tab_strip.clone();
+        let close_buttons_shortcut = tab_buttons.clone();
+        let close_refresh = refresh_view.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
-            if control && key == gtk::gdk::Key::t {
+            if control && key == gtk::gdk::Key::w {
+                close_active_tab(&nav, &tab_strip_shortcut, &close_buttons_shortcut, &close_refresh);
+                gtk::glib::Propagation::Stop
+            } else if control && key == gtk::gdk::Key::t {
                 add_tab_shortcut.emit_clicked();
                 gtk::glib::Propagation::Stop
             } else if control && (key == gtk::gdk::Key::Page_Up || key == gtk::gdk::Key::Page_Down) {
@@ -1192,7 +1198,7 @@ fn close_active_tab<F: Fn()>(
     buttons: &Rc<RefCell<Vec<gtk::Button>>>,
     refresh: &F,
 ) {
-    let (index, target, restored_view) = {
+    let (removed_index, index, target, restored_view) = {
         let mut state = nav.borrow_mut();
         if state.tabs.len() <= 1 {
             return;
@@ -1214,14 +1220,9 @@ fn close_active_tab<F: Fn()>(
         let index = state.active_tab;
         state.back = state.tab_back[index].clone();
         state.forward = state.tab_forward[index].clone();
-        (index, state.tabs[index].clone(), state.tab_views[index].clone())
+        (removed, index, state.tabs[index].clone(), state.tab_views[index].clone())
     };
-    if let Some(button) = buttons.borrow_mut().get_mut(index).cloned() {
-        let _ = button;
-    }
-    let removed_button = buttons.borrow_mut().remove(
-        nav.borrow().active_tab.min(buttons.borrow().len().saturating_sub(1))
-    );
+    let removed_button = buttons.borrow_mut().remove(removed_index);
     strip.remove(&removed_button);
     set_active_tab_button(buttons, index);
     navigate(nav, &target, false);
