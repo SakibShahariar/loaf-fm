@@ -131,6 +131,16 @@ fn build_ui(app: &adw::Application) {
     let file_list = gtk::ListBox::new();
     file_list.add_css_class("boxed-list");
     file_list.set_selection_mode(gtk::SelectionMode::Multiple);
+    files_scroll.set_child(Some(&file_list));
+
+    let status = gtk::Label::new(None);
+    status.set_xalign(0.0);
+    status.add_css_class("dim-label");
+    status.set_margin_start(14);
+    status.set_margin_end(14);
+    status.set_margin_top(6);
+    status.set_margin_bottom(8);
+
     {
         let nav = navigation.clone();
         let location_entry = location.clone();
@@ -155,15 +165,6 @@ fn build_ui(app: &adw::Application) {
             }
         });
     }
-    files_scroll.set_child(Some(&file_list));
-
-    let status = gtk::Label::new(None);
-    status.set_xalign(0.0);
-    status.add_css_class("dim-label");
-    status.set_margin_start(14);
-    status.set_margin_end(14);
-    status.set_margin_top(6);
-    status.set_margin_bottom(8);
 
     let main_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main_area.append(&files_scroll);
