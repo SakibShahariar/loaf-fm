@@ -631,11 +631,12 @@ fn render_files(
         list.append(&row);
     }
 
-    status.set_text(if count == 0 && total > 0 {
-        "No visible items — try Show Hidden"
+    let summary = if count == 0 && total > 0 {
+        "No visible items — try Show Hidden".to_string()
     } else {
-        &format!("{count} items")
-    });
+        format!("{count} items")
+    };
+    status.set_text(&summary);
 }
 
 fn show_rename_dialog(
