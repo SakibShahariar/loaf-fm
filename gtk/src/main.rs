@@ -12,6 +12,7 @@ struct Navigation {
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
     view: FileViewState,
+    grid: Option<gtk::FlowBox>,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -72,6 +73,11 @@ fn build_ui(app: &adw::Application) {
     let show_hidden = gtk::ToggleButton::with_label("Show Hidden");
     show_hidden.set_tooltip_text(Some("Show hidden files and folders"));
 
+    let grid_view_button = gtk::ToggleButton::with_label("Grid");
+    let list_view_button = gtk::ToggleButton::with_label("List");
+    list_view_button.set_group(Some(&grid_view_button));
+    list_view_button.set_active(true);
+
     let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     toolbar.set_margin_start(12);
     toolbar.set_margin_end(12);
@@ -79,6 +85,8 @@ fn build_ui(app: &adw::Application) {
     toolbar.set_margin_bottom(8);
     toolbar.append(&search);
     toolbar.append(&show_hidden);
+    toolbar.append(&grid_view_button);
+    toolbar.append(&list_view_button);
 
     let content = gtk::Paned::new(gtk::Orientation::Horizontal);
     content.set_wide_handle(true);
@@ -141,6 +149,52 @@ fn build_ui(app: &adw::Application) {
     file_list.set_activate_on_single_click(false);
     files_scroll.set_child(Some(&file_list));
 
+    let file_grid = gtk::FlowBox::new();
+    file_grid.set_selection_mode(gtk::SelectionMode::Multiple);
+    file_grid.set_min_children_per_line(2);
+    file_grid.set_max_children_per_line(8);
+    file_grid.set_row_spacing(10);
+    file_grid.set_column_spacing(10);
+    file_grid.set_homogeneous(true);
+    file_grid.set_activate_on_single_click(false);
+    file_grid.set_margin_start(12);
+    file_grid.set_margin_end(12);
+    file_grid.set_margin_top(12);
+    file_grid.set_margin_bottom(12);
+    let grid_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .hexpand(true)
+        .vexpand(true)
+        .child(&file_grid)
+        .build();
+
+    let view_stack = gtk::Stack::new();
+    view_stack.set_hexpand(true);
+    view_stack.set_vexpand(true);
+    view_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    view_stack.add_named(&files_scroll, Some("list"));
+    view_stack.add_named(&grid_scroll, Some("grid"));
+    view_stack.set_visible_child_name("list");
+    navigation.borrow_mut().grid = Some(file_grid.clone());
+
+    {
+        let stack = view_stack.clone();
+        grid_view_button.connect_toggled(move |button| {
+            if button.is_active() {
+                stack.set_visible_child_name("grid");
+            }
+        });
+    }
+    {
+        let stack = view_stack.clone();
+        list_view_button.connect_toggled(move |button| {
+            if button.is_active() {
+                stack.set_visible_child_name("list");
+            }
+        });
+    }
+
     let status = gtk::Label::new(None);
     status.set_xalign(0.0);
     status.add_css_class("dim-label");
@@ -175,7 +229,7 @@ fn build_ui(app: &adw::Application) {
     }
 
     let main_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    main_area.append(&files_scroll);
+    main_area.append(&view_stack);
     main_area.append(&status);
 
     let sidebar_scroll = gtk::ScrolledWindow::builder()
