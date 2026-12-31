@@ -175,6 +175,8 @@ fn build_ui(app: &adw::Application) {
     file_list.set_activate_on_single_click(false);
 
     let list_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    list_page.set_hexpand(true);
+    list_page.set_vexpand(true);
     let list_header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     list_header.set_margin_start(12);
     list_header.set_margin_end(12);
@@ -198,8 +200,8 @@ fn build_ui(app: &adw::Application) {
         list_header.append(&label);
     }
     list_page.append(&list_header);
-    list_page.append(&file_list);
-    files_scroll.set_child(Some(&list_page));
+    list_page.append(&files_scroll);
+    files_scroll.set_child(Some(&file_list));
 
     let file_grid = gtk::FlowBox::new();
     file_grid.set_selection_mode(gtk::SelectionMode::Multiple);
@@ -225,7 +227,7 @@ fn build_ui(app: &adw::Application) {
     view_stack.set_hexpand(true);
     view_stack.set_vexpand(true);
     view_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    view_stack.add_named(&files_scroll, Some("list"));
+    view_stack.add_named(&list_page, Some("list"));
     view_stack.add_named(&grid_scroll, Some("grid"));
     view_stack.set_visible_child_name("list");
     navigation.borrow_mut().grid = Some(file_grid.clone());
