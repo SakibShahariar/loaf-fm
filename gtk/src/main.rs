@@ -417,6 +417,9 @@ fn build_ui(app: &adw::Application) {
     let secondary_match = gtk::Button::with_label("Match");
     secondary_match.set_tooltip_text(Some("Show the primary pane’s current folder here"));
     secondary_match.add_css_class("flat");
+    let secondary_swap = gtk::Button::with_label("Swap");
+    secondary_swap.set_tooltip_text(Some("Swap the folders and navigation histories between panes"));
+    secondary_swap.add_css_class("flat");
     let secondary_location = gtk::Entry::builder()
         .hexpand(true)
         .placeholder_text("Second pane location")
@@ -428,6 +431,7 @@ fn build_ui(app: &adw::Application) {
     secondary_header.append(&secondary_location);
     secondary_header.append(&secondary_refresh);
     secondary_header.append(&secondary_match);
+    secondary_header.append(&secondary_swap);
     let secondary_list_scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
@@ -753,6 +757,55 @@ fn build_ui(app: &adw::Application) {
             populate_files(&list, &current, &nav, &location_entry, &status_label);
         }
     };
+
+    {
+        let primary = navigation.clone();
+        let secondary = secondary_nav.clone();
+        let primary_location = location.clone();
+        let secondary_entry = secondary_location.clone();
+        let secondary_list_widget = secondary_list.clone();
+        let secondary_status_label = secondary_status.clone();
+        let refresh_primary = refresh_view.clone();
+        secondary_swap.connect_clicked(move |_| {
+            let (primary_path, secondary_path) = {
+                let mut left = primary.borrow_mut();
+                let mut right = secondary.borrow_mut();
+                std::mem::swap(&mut left.current, &mut right.current);
+                std::mem::swap(&mut left.back, &mut right.back);
+                std::mem::swap(&mut left.forward, &mut right.forward);
+                std::mem::swap(&mut left.view, &mut right.view);
+                if left.active_tab < left.tabs.len() {
+                    let index = left.active_tab;
+                    left.tabs[index] = left.current.clone();
+                    left.tab_back[index] = left.back.clone();
+                    left.tab_forward[index] = left.forward.clone();
+                    left.tab_views[index] = left.view.clone();
+                    if let Some(label) = left.tab_labels.get(index) {
+                        label.set_text(&tab_title(&left.current));
+                    }
+                }
+                if right.active_tab < right.tabs.len() {
+                    let index = right.active_tab;
+                    right.tabs[index] = right.current.clone();
+                    right.tab_back[index] = right.back.clone();
+                    right.tab_forward[index] = right.forward.clone();
+                    right.tab_views[index] = right.view.clone();
+                }
+                (left.current.clone(), right.current.clone())
+            };
+            primary_location.set_text(&primary_path.to_string_lossy());
+            secondary_entry.set_text(&secondary_path.to_string_lossy());
+            refresh_primary();
+            populate_files(
+                &secondary_list_widget,
+                &secondary_path,
+                &secondary,
+                &secondary_entry,
+                &secondary_status_label,
+            );
+        });
+    }
+
 
     // Tabs keep separate folder locations while reusing the file view widgets.
     // Switching tabs never creates another window.
