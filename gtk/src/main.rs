@@ -375,8 +375,6 @@ fn build_ui(app: &adw::Application) {
 
     root.append(&header);
     root.append(&toolbar);
-    root.append(&content);
-    window.set_content(Some(&root));
 
     let refresh_view = {
         let nav = navigation.clone();
@@ -473,7 +471,8 @@ fn build_ui(app: &adw::Application) {
     }
 
     root.append(&tab_strip);
-
+    root.append(&content);
+    window.set_content(Some(&root));
 
     {
         let list = file_list.clone();
