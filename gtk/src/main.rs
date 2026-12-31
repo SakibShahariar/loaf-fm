@@ -930,6 +930,48 @@ fn build_ui(app: &adw::Application) {
     root.append(&header);
     root.append(&toolbar);
 
+    let refresh_secondary_view = {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let search_entry = secondary_search.clone();
+        let hidden = secondary_hidden.clone();
+        let backups = secondary_backups.clone();
+        let sort = secondary_sort.clone();
+        let direction = secondary_direction.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
+        move || {
+            let state = nav.borrow();
+            let current = state.current.clone();
+            let filter = state.view.filter().to_string();
+            let show_hidden = state.view.show_hidden();
+            let show_backups = state.view.show_backup();
+            let spec = state.view.sort().clone();
+            back.set_sensitive(!state.back.is_empty());
+            forward.set_sensitive(!state.forward.is_empty());
+            up.set_sensitive(current.parent().is_some());
+            drop(state);
+            entry.set_text(&current.to_string_lossy());
+            if search_entry.text().as_str() != filter {
+                search_entry.set_text(&filter);
+            }
+            hidden.set_active(show_hidden);
+            backups.set_active(show_backups);
+            sort.set_selected(match spec.key.as_str() {
+                "modified" => 1,
+                "size" => 2,
+                "type" => 3,
+                _ => 0,
+            });
+            direction.set_active(spec.ascending);
+            direction.set_label(if spec.ascending { "↑" } else { "↓" });
+            populate_files(&list, &current, &nav, &entry, &status_label);
+        }
+    };
+
     let refresh_view = {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -1061,18 +1103,23 @@ fn build_ui(app: &adw::Application) {
         let nav = navigation.clone();
         let buttons = tab_buttons.clone();
         let refresh = refresh_view.clone();
+        let secondary = secondary_nav.clone();
+        let refresh_secondary = refresh_secondary_view.clone();
         initial_tab.connect_clicked(move |_| {
-            switch_tab_by_id(&nav, &buttons, 1, &refresh);
+            switch_tab_by_id(&nav, &secondary, &buttons, 1, &refresh, &refresh_secondary);
         });
         add_tab_middle_click_close(
-            &initial_tab, navigation.clone(), tabs_box.clone(), tab_buttons.clone(), 1, refresh_view.clone(),
+            &initial_tab, navigation.clone(), secondary_nav.clone(), tabs_box.clone(), tab_buttons.clone(),
+            1, refresh_view.clone(), refresh_secondary_view.clone(),
         );
     }
     {
         let nav = navigation.clone();
+        let secondary = secondary_nav.clone();
         let strip = tabs_box.clone();
         let buttons = tab_buttons.clone();
         let refresh = refresh_view.clone();
+        let refresh_secondary = refresh_secondary_view.clone();
         let seed = tab_seed.clone();
         add_tab.connect_clicked(move |_| {
             let (target, mut inherited_view) = seed.borrow_mut().take().unwrap_or_else(|| {
@@ -1088,6 +1135,8 @@ fn build_ui(app: &adw::Application) {
                 state.tab_back.push(Vec::new());
                 state.tab_forward.push(Vec::new());
                 state.tab_views.push(inherited_view);
+                let secondary_snapshot = state.tab_secondary[state.active_tab].clone();
+                state.tab_secondary.push(secondary_snapshot);
                 state.tab_ids.push(tab_id);
                 state.active_tab = state.tabs.len() - 1;
                 state.back.clear();
@@ -1106,10 +1155,11 @@ fn build_ui(app: &adw::Application) {
             let buttons_for_button = buttons.clone();
             let refresh_for_button = refresh.clone();
             button.connect_clicked(move |_| {
-                switch_tab_by_id(&nav_for_button, &buttons_for_button, tab_id, &refresh_for_button);
+                switch_tab_by_id(&nav_for_button, &secondary, &buttons_for_button, tab_id, &refresh_for_button, &refresh_secondary);
             });
             add_tab_middle_click_close(
-                &button, nav.clone(), strip.clone(), buttons.clone(), tab_id, refresh.clone(),
+                &button, nav.clone(), secondary.clone(), strip.clone(), buttons.clone(), tab_id,
+                refresh.clone(), refresh_secondary.clone(),
             );
             strip.insert_child_after(&button, buttons.borrow().last());
             buttons.borrow_mut().push(button);
@@ -1412,6 +1462,8 @@ fn build_ui(app: &adw::Application) {
         let tab_strip_shortcut = tabs_box.clone();
         let close_buttons_shortcut = tab_buttons.clone();
         let close_refresh = refresh_view.clone();
+        let close_secondary_refresh = refresh_secondary_view.clone();
+        let close_secondary_nav = secondary_nav.clone();
         let reorder_strip = tabs_box.clone();
         let reorder_buttons = tab_buttons.clone();
         let split_toggle_shortcut = split_toggle.clone();
@@ -1425,7 +1477,8 @@ fn build_ui(app: &adw::Application) {
                     state.tab_ids.get(state.active_tab).copied()
                 };
                 if let Some(tab_id) = active_id {
-                    close_tab_by_id(&nav, &tab_strip_shortcut, &close_buttons_shortcut, tab_id, &close_refresh);
+                    close_tab_by_id(&nav, &close_secondary_nav, &tab_strip_shortcut, &close_buttons_shortcut,
+                        tab_id, &close_refresh, &close_secondary_refresh);
                 }
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::t {
@@ -1858,6 +1911,7 @@ fn move_active_tab(
         state.tab_back.swap(from, to);
         state.tab_forward.swap(from, to);
         state.tab_views.swap(from, to);
+        state.tab_secondary.swap(from, to);
         state.tab_labels.swap(from, to);
         state.tab_ids.swap(from, to);
         state.active_tab = to;
