@@ -773,7 +773,10 @@ fn build_ui(app: &adw::Application) {
                 std::mem::swap(&mut left.current, &mut right.current);
                 std::mem::swap(&mut left.back, &mut right.back);
                 std::mem::swap(&mut left.forward, &mut right.forward);
-                std::mem::swap(&mut left.view, &mut right.view);
+                // View preferences belong to each pane; only clear selection
+                // because the folder occupying that pane has changed.
+                left.view.clear_selection();
+                right.view.clear_selection();
                 if left.active_tab < left.tabs.len() {
                     let index = left.active_tab;
                     left.tabs[index] = left.current.clone();
