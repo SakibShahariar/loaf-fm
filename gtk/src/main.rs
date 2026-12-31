@@ -766,23 +766,54 @@ fn choose_transfer_destination(
                     return;
                 };
                 let destination = loaf_core::fsops::unique_name(&destination_dir, name);
-                let result = if is_move {
-                    loaf_core::fsops::move_path(&source, &destination, &loaf_core::fsops::Silent)
-                } else {
-                    loaf_core::fsops::copy_tree(&source, &destination, &loaf_core::fsops::Silent)
-                };
-                match result {
-                    Ok(()) => {
-                        let current = nav.borrow().current.clone();
-                        populate_files(&list, &current, &nav, &location, &status);
-                        status.set_text(if is_move { "Moved successfully" } else { "Copied successfully" });
+                let worker_source = source.clone();
+                let worker_destination = destination.clone();
+                let (sender, receiver) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let result = if is_move {
+                        loaf_core::fsops::move_path(
+                            &worker_source,
+                            &worker_destination,
+                            &loaf_core::fsops::Silent,
+                        )
+                    } else {
+                        loaf_core::fsops::copy_tree(
+                            &worker_source,
+                            &worker_destination,
+                            &loaf_core::fsops::Silent,
+                        )
+                    };
+                    let _ = sender.send(result);
+                });
+
+                status.set_text(if is_move { "Moving…" } else { "Copying…" });
+                let nav = nav.clone();
+                let list = list.clone();
+                let location = location.clone();
+                let status = status.clone();
+                let source_name = source.display().to_string();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(())) => {
+                            let current = nav.borrow().current.clone();
+                            populate_files(&list, &current, &nav, &location, &status);
+                            status.set_text(if is_move { "Moved successfully" } else { "Copied successfully" });
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => {
+                            status.set_text(&format!(
+                                "Could not {} {source_name}: {error}",
+                                if is_move { "move" } else { "copy" }
+                            ));
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            status.set_text("The file operation stopped unexpectedly");
+                            gtk::glib::ControlFlow::Break
+                        }
                     }
-                    Err(error) => status.set_text(&format!(
-                        "Could not {} {}: {error}",
-                        if is_move { "move" } else { "copy" },
-                        source.display()
-                    )),
-                }
+                });
             } else {
                 status.set_text("Could not access the selected destination folder");
             }
