@@ -134,6 +134,23 @@ mod tests {
         assert_eq!(state.visible_entries().count(), 2);
     }
 
+
+    #[test]
+    fn folder_placement_is_applied_by_shared_sort_state() {
+        let mut folder = entry("Z-folder", false);
+        folder.is_dir = true;
+        folder.category = "folder";
+        let file = entry("A-file.txt", false);
+        let mut state = FileViewState::default();
+        state.set_entries(vec![folder, file]);
+        state.set_sort(SortSpec {
+            folders: "last".into(),
+            ..SortSpec::default()
+        });
+        assert_eq!(state.entries()[0].name, "A-file.txt");
+        assert_eq!(state.entries()[1].name, "Z-folder");
+    }
+
     #[test]
     fn presentation_switch_does_not_reset_selection_or_filter() {
         let mut state = FileViewState::default();
