@@ -37,7 +37,7 @@ maintaining a second implementation of file classification and natural sorting.
 - single-click selection and double-click activation, with Enter support through GTK's row activation
 - open files with the desktop's default application
 - Rename, Copy to…, Move to…, and Move to Trash context actions
-- copy/move operations reuse Loaf's existing filesystem transfer engine
+- copy/move operations run off the UI thread and reuse Loaf's existing filesystem transfer engine
 
 This remains an incremental port, not feature parity yet. The Qt application is
 the behavioral reference: grid/list views, richer sorting and grouping, persistent
