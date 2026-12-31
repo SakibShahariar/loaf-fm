@@ -803,6 +803,8 @@ fn build_ui(app: &adw::Application) {
         let tab_strip_shortcut = tab_strip.clone();
         let close_buttons_shortcut = tab_buttons.clone();
         let close_refresh = refresh_view.clone();
+        let reorder_strip = tab_strip.clone();
+        let reorder_buttons = tab_buttons.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::w {
@@ -810,6 +812,13 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::t {
                 add_tab_shortcut.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::Page_Up || key == gtk::gdk::Key::Page_Down)
+            {
+                let delta = if key == gtk::gdk::Key::Page_Up { -1 } else { 1 };
+                move_active_tab(&nav, &reorder_strip, &reorder_buttons, delta);
                 gtk::glib::Propagation::Stop
             } else if control && (key == gtk::gdk::Key::Page_Up || key == gtk::gdk::Key::Page_Down) {
                 let (active, count) = (nav.borrow().active_tab, tab_buttons_shortcut.borrow().len());
@@ -1190,6 +1199,47 @@ fn switch_tab_by_id<F: Fn()>(
     navigate(nav, &target, false);
     nav.borrow_mut().view = restored_view;
     refresh();
+}
+
+fn move_active_tab(
+    nav: &Rc<RefCell<Navigation>>,
+    strip: &gtk::Box,
+    buttons: &Rc<RefCell<Vec<gtk::Button>>>,
+    delta: isize,
+) {
+    let (from, to) = {
+        let mut state = nav.borrow_mut();
+        let len = state.tabs.len();
+        if len < 2 {
+            return;
+        }
+        let from = state.active_tab;
+        let to = (from as isize + delta).clamp(0, len as isize - 1) as usize;
+        if from == to {
+            return;
+        }
+        state.tabs.swap(from, to);
+        state.tab_back.swap(from, to);
+        state.tab_forward.swap(from, to);
+        state.tab_views.swap(from, to);
+        state.tab_labels.swap(from, to);
+        state.tab_ids.swap(from, to);
+        state.active_tab = to;
+        (from, to)
+    };
+
+    let mut tab_buttons = buttons.borrow_mut();
+    tab_buttons.swap(from, to);
+    let moved = tab_buttons[to].clone();
+    strip.remove(&moved);
+    if to == 0 {
+        strip.prepend(&moved);
+    } else {
+        let previous = tab_buttons[to - 1].clone();
+        strip.insert_child_after(&moved, Some(&previous));
+    }
+    drop(tab_buttons);
+    set_active_tab_button(buttons, to);
 }
 
 fn close_active_tab<F: Fn()>(
