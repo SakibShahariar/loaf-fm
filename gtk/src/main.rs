@@ -415,8 +415,12 @@ fn render_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    let total = items.len();
     let mut count = 0usize;
     for entry in items {
+        if !entry.is_hidden {
+            count += 1;
+        }
         let path = PathBuf::from(&entry.path);
         let is_dir = entry.is_dir;
         let name = entry.name.clone();
@@ -602,10 +606,36 @@ fn render_files(
         });
 
         list.append(&row);
-        count += 1;
     }
 
-    status.set_text(&format!("{count} items"));
+    if total == 0 {
+        let row = gtk::ListBoxRow::new();
+        row.set_selectable(false);
+        row.set_activatable(false);
+        let empty = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        empty.set_halign(gtk::Align::Center);
+        empty.set_valign(gtk::Align::Center);
+        empty.set_margin_top(48);
+        empty.set_margin_bottom(48);
+        let image = gtk::Image::from_icon_name("folder-open-symbolic");
+        image.set_pixel_size(48);
+        image.add_css_class("dim-label");
+        let title = gtk::Label::new(Some("This folder is empty"));
+        title.add_css_class("title-3");
+        let subtitle = gtk::Label::new(Some("Items you add here will appear in this folder."));
+        subtitle.add_css_class("dim-label");
+        empty.append(&image);
+        empty.append(&title);
+        empty.append(&subtitle);
+        row.set_child(Some(&empty));
+        list.append(&row);
+    }
+
+    status.set_text(if count == 0 && total > 0 {
+        "No visible items — try Show Hidden"
+    } else {
+        &format!("{count} items")
+    });
 }
 
 fn show_rename_dialog(
