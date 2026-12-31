@@ -917,7 +917,15 @@ fn render_files(
         gesture.set_button(3);
         gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
         let popover_for_gesture = popover.clone();
-        gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
+        let list_for_gesture = list.clone();
+        let row_for_gesture = row.clone();
+        gesture.connect_pressed(move |_, _, _, _| {
+            if !row_for_gesture.is_selected() {
+                list_for_gesture.unselect_all();
+                list_for_gesture.select_row(Some(&row_for_gesture));
+            }
+            popover_for_gesture.popup();
+        });
         row.add_controller(gesture);
 
         let target = path.clone();
@@ -1194,7 +1202,19 @@ fn attach_grid_actions(
     gesture.set_button(3);
     gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
     let popover_for_gesture = popover.clone();
-    gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
+    let grid_for_gesture = nav.borrow().grid.clone();
+    let child_for_gesture = child.clone();
+    gesture.connect_pressed(move |_, _, _, _| {
+        if let Some(grid) = grid_for_gesture.as_ref() {
+            let already_selected = grid.selected_children().iter()
+                .any(|selected| selected == &child_for_gesture);
+            if !already_selected {
+                grid.unselect_all();
+                grid.select_child(&child_for_gesture);
+            }
+        }
+        popover_for_gesture.popup();
+    });
     child.add_controller(gesture);
 
     let target = path.to_path_buf();
