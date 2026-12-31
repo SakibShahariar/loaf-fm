@@ -122,6 +122,18 @@ mod tests {
         assert_eq!(names, vec![".config"]);
     }
 
+
+    #[test]
+    fn backup_visibility_is_independent_from_hidden_visibility() {
+        let mut state = FileViewState::default();
+        state.set_entries(vec![entry("notes.txt~", false), entry(".hidden", true)]);
+        assert_eq!(state.visible_entries().count(), 0);
+        state.set_show_backup(true);
+        assert_eq!(state.visible_entries().count(), 1);
+        state.set_show_hidden(true);
+        assert_eq!(state.visible_entries().count(), 2);
+    }
+
     #[test]
     fn presentation_switch_does_not_reset_selection_or_filter() {
         let mut state = FileViewState::default();
