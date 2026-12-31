@@ -680,7 +680,6 @@ fn choose_transfer_destination(
     });
     chooser.show();
 }
-}
 
 fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
