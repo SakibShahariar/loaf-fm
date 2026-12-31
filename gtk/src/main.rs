@@ -428,6 +428,7 @@ fn build_ui(app: &adw::Application) {
         let list = file_list.clone();
         let location_entry = location.clone();
         let status_label = status.clone();
+        let buttons_for_initial = tab_buttons.clone();
         initial_tab.connect_clicked(move |_| {
             let target = {
                 let mut state = nav.borrow_mut();
@@ -441,7 +442,7 @@ fn build_ui(app: &adw::Application) {
                 state.forward = state.tab_forward.first().cloned().unwrap_or_default();
                 state.tabs.first().cloned().unwrap_or_else(|| state.current.clone())
             };
-            set_active_tab_button(&tab_buttons, 0);
+            set_active_tab_button(&buttons_for_initial, 0);
             navigate(&nav, &target, false);
             location_entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &location_entry, &status_label);
