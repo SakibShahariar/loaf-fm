@@ -16,3 +16,6 @@ pub mod fsops;
 
 #[path = "../../../src/trash.rs"]
 pub mod trash;
+
+/// Shared filtering, presentation and path-keyed selection state.
+pub mod view_state;
