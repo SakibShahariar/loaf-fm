@@ -422,6 +422,12 @@ fn build_ui(app: &adw::Application) {
     secondary_swap.add_css_class("flat");
     let secondary_hidden = gtk::ToggleButton::with_label("Hidden");
     secondary_hidden.set_tooltip_text(Some("Show hidden files in the second pane"));
+    let secondary_sort = gtk::DropDown::from_strings(&["Name", "Modified", "Size", "Type"]);
+    secondary_sort.set_tooltip_text(Some("Sort the second pane by"));
+    secondary_sort.set_selected(0);
+    let secondary_direction = gtk::ToggleButton::with_label("↑");
+    secondary_direction.set_active(true);
+    secondary_direction.set_tooltip_text(Some("Reverse sort direction"));
     let secondary_location = gtk::Entry::builder()
         .hexpand(true)
         .placeholder_text("Second pane location")
@@ -435,6 +441,8 @@ fn build_ui(app: &adw::Application) {
     secondary_header.append(&secondary_match);
     secondary_header.append(&secondary_swap);
     secondary_header.append(&secondary_hidden);
+    secondary_header.append(&secondary_sort);
+    secondary_header.append(&secondary_direction);
     let secondary_list_scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
@@ -630,6 +638,33 @@ fn build_ui(app: &adw::Application) {
             populate_files(&list, &target, &nav, &entry, &status_label);
             list.grab_focus();
         });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let sort = secondary_sort.clone();
+        let direction = secondary_direction.clone();
+        let apply = move || {
+            let items = {
+                let mut state = nav.borrow_mut();
+                let mut spec = state.view.sort().clone();
+                spec.key = match sort.selected() {
+                    1 => "modified",
+                    2 => "size",
+                    3 => "type",
+                    _ => "name",
+                }.to_string();
+                spec.ascending = direction.is_active();
+                state.view.set_sort(spec);
+                state.view.entries().to_vec()
+            };
+            render_files(&list, items, &nav, &entry, &status_label);
+        };
+        let apply_dropdown = apply.clone();
+        sort.connect_selected_notify(move |_| apply_dropdown());
+        direction.connect_toggled(move |_| apply());
     }
     {
         let nav = secondary_nav.clone();
