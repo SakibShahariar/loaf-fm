@@ -1,5 +1,4 @@
 use adw::prelude::*;
-use gtk::prelude::*;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
