@@ -32,16 +32,20 @@ maintaining a second implementation of file classification and natural sorting.
 - folder navigation, back/forward/up, refresh, and editable location entry
 - background directory scanning so slow folders do not block the GTK event loop
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
-- in-folder search and a Show Hidden toggle
-- multi-row selection and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
-- single-click selection and double-click activation, with Enter support through GTK's row activation
+- in-folder search and a Show Hidden toggle, applied consistently to both presentations
+- separate responsive icon-card grid and detailed metadata list, switchable without rescanning the folder
+- path-keyed selection state shared by both renderers; selection survives presentation switches, sorting changes, and refreshes for paths that still exist
+- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
+- single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
+- matching rename/copy/move/trash context actions from grid cards and list rows
 - open files with the desktop's default application
 - Rename, Copy to…, Move to…, and Move to Trash context actions
 - copy/move operations run off the UI thread and reuse Loaf's existing filesystem transfer engine
 
 This remains an incremental port, not feature parity yet. The Qt application is
-the behavioral reference: grid/list views, richer sorting and grouping, persistent
-view preferences, drag selection, tabs/split panes, previews, device workflows,
-settings, and the advanced editor still need dedicated GTK implementations.
+the behavioral reference. The GTK grid/list surfaces now share path-based view
+state, but richer sort/group controls, persistent view preferences, drag/range
+selection polish, tabs/split panes, previews, device workflows, settings, and the
+advanced editor still need dedicated GTK implementations.
 The core crate will continue to absorb UI-independent services so both frontends
 can converge on the same tested behavior without changing the Qt frontend.
