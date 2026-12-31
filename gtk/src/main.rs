@@ -727,7 +727,13 @@ fn is_previewable_image(name: &str) -> bool {
 }
 
 fn is_previewable_text(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
     matches!(
+        lower.as_str(),
+        "readme" | "license" | "copying" | "authors" | "changelog" | "makefile"
+            | "dockerfile" | "containerfile" | "gitignore" | "gitattributes"
+            | "gitmodules" | "editorconfig" | "meson.build" | "cmakelists.txt"
+    ) || matches!(
         listing::extension(name).as_str(),
         "txt" | "md" | "markdown" | "rs" | "toml" | "json" | "yaml" | "yml"
             | "xml" | "css" | "js" | "ts" | "py" | "sh" | "log" | "csv"
