@@ -419,6 +419,7 @@ fn build_ui(app: &adw::Application) {
     let initial_tab_label = gtk::Label::new(Some("Home"));
     initial_tab.set_child(Some(&initial_tab_label));
     initial_tab.add_css_class("pill");
+    initial_tab.add_css_class("suggested-action");
     tab_strip.prepend(&initial_tab);
     tab_buttons.borrow_mut().push(initial_tab.clone());
     navigation.borrow_mut().tab_labels.push(initial_tab_label);
@@ -440,6 +441,7 @@ fn build_ui(app: &adw::Application) {
                 state.forward = state.tab_forward.first().cloned().unwrap_or_default();
                 state.tabs.first().cloned().unwrap_or_else(|| state.current.clone())
             };
+            set_active_tab_button(&tab_buttons, 0);
             navigate(&nav, &target, false);
             location_entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &location_entry, &status_label);
@@ -473,6 +475,7 @@ fn build_ui(app: &adw::Application) {
             let list_for_button = list.clone();
             let location_for_button = location_entry.clone();
             let status_for_button = status_label.clone();
+            let buttons_for_button = buttons.clone();
             button.connect_clicked(move |_| {
                 let target = {
                     let mut state = nav_for_button.borrow_mut();
@@ -486,12 +489,14 @@ fn build_ui(app: &adw::Application) {
                     state.forward = state.tab_forward.get(index).cloned().unwrap_or_default();
                     state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone())
                 };
+                set_active_tab_button(&buttons_for_button, index);
                 navigate(&nav_for_button, &target, false);
                 location_for_button.set_text(&target.to_string_lossy());
                 populate_files(&list_for_button, &target, &nav_for_button, &location_for_button, &status_for_button);
             });
             strip.insert_child_after(&button, buttons.borrow().last());
             buttons.borrow_mut().push(button);
+            set_active_tab_button(&buttons, index);
             location_entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &location_entry, &status_label);
         });
@@ -1170,6 +1175,17 @@ fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     }
 }
 
+
+
+fn set_active_tab_button(buttons: &Rc<RefCell<Vec<gtk::Button>>>, active: usize) {
+    for (index, button) in buttons.borrow().iter().enumerate() {
+        if index == active {
+            button.add_css_class("suggested-action");
+        } else {
+            button.remove_css_class("suggested-action");
+        }
+    }
+}
 
 fn tab_title(path: &Path) -> String {
     path.file_name()
