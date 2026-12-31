@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use loaf_core::listing;
 use loaf_core::view_state::{FileViewState, Presentation};
+use loaf_core::listing::SortSpec;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -77,6 +78,12 @@ fn build_ui(app: &adw::Application) {
     let list_view_button = gtk::ToggleButton::with_label("List");
     list_view_button.set_group(Some(&grid_view_button));
     list_view_button.set_active(true);
+    let sort_by = gtk::DropDown::from_strings(&["Name", "Modified", "Size", "Type"]);
+    sort_by.set_selected(0);
+    sort_by.set_tooltip_text(Some("Sort files by"));
+    let sort_direction = gtk::ToggleButton::with_label("Ascending");
+    sort_direction.set_active(true);
+    sort_direction.set_tooltip_text(Some("Change sort direction"));
 
     let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     toolbar.set_margin_start(12);
@@ -85,6 +92,8 @@ fn build_ui(app: &adw::Application) {
     toolbar.set_margin_bottom(8);
     toolbar.append(&search);
     toolbar.append(&show_hidden);
+    toolbar.append(&sort_by);
+    toolbar.append(&sort_direction);
     toolbar.append(&grid_view_button);
     toolbar.append(&list_view_button);
 
@@ -479,6 +488,34 @@ fn build_ui(app: &adw::Application) {
                 status.set_text("That folder does not exist or cannot be opened");
             }
         });
+    }
+
+
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location_entry = location.clone();
+        let status_label = status.clone();
+        let sort_dropdown = sort_by.clone();
+        let direction = sort_direction.clone();
+        let apply_sort = move || {
+            let key = match sort_dropdown.selected() {
+                1 => "modified",
+                2 => "size",
+                3 => "type",
+                _ => "name",
+            };
+            let mut spec = nav.borrow().view.sort().clone();
+            spec.key = key.to_string();
+            spec.ascending = direction.is_active();
+            nav.borrow_mut().view.set_sort(spec);
+            let items = nav.borrow().view.entries().to_vec();
+            render_files(&list, items, &nav, &location_entry, &status_label);
+            direction.set_label(if direction.is_active() { "Ascending" } else { "Descending" });
+        };
+        let apply_for_dropdown = apply_sort.clone();
+        sort_by.connect_selected_notify(move |_| apply_for_dropdown());
+        sort_direction.connect_toggled(move |_| apply_sort());
     }
 
     // Familiar file-manager shortcuts. Keep them on the window so they
