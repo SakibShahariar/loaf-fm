@@ -35,7 +35,7 @@ classification, smart filtering, and natural sorting.
 - background directory scanning so slow folders do not block the GTK event loop
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
-- separate responsive icon-card grid and detailed metadata list with fixed Name/Type/Modified/Size headings, switchable without rescanning the folder
+- separate responsive icon-card grid and detailed metadata list with fixed Name/Type/Modified/Size headings; each column heading is clickable to sort, and switching views does not rescan the folder
 - image thumbnails in grid cards for common raster formats up to 32 MiB, with themed file icons retained for other types
 - Quick Look from the Preview button or Space: inline raster-image and text previews, including common extensionless project files; image previews are capped at 32 MiB and text previews at 1 MiB, with a clear fallback for unsupported items
 - live sorting by name, modification time, size, or type, with ascending/descending direction and first/last/mixed folder placement; sorting reuses in-memory entries rather than rescanning the directory
