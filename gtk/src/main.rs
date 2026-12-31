@@ -324,14 +324,13 @@ fn populate_files(
         let trash_list = list_ref.clone();
         let trash_location = location_ref.clone();
         let trash_status = status_ref.clone();
-        let trash_popover = popover.clone();
         trash_button.connect_clicked(move |_| {
-            trash_popover.popdown();
             match loaf_core::trash::trash(&trash_target) {
                 Ok(_) => {
+                    let current = trash_nav.borrow().current.clone();
                     populate_files(
                         &trash_list,
-                        &trash_nav.borrow().current.clone(),
+                        &current,
                         &trash_nav,
                         &trash_location,
                         &trash_status,
