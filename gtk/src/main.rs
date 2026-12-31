@@ -2811,7 +2811,9 @@ fn transfer_between_panes(
         return;
     }
 
+    let selected_count = sources.len();
     let mut transfers = Vec::new();
+    let mut reserved_destinations = std::collections::HashSet::<PathBuf>::new();
     let mut skipped = 0usize;
     for path in sources {
         if path == destination_dir || destination_dir.starts_with(&path) {
@@ -2826,7 +2828,14 @@ fn transfer_between_panes(
             skipped += 1;
             continue;
         };
-        let destination = loaf_core::fsops::unique_name(&destination_dir, name);
+        // Reserve names across this whole batch. Two selected files with the
+        // same basename must not race for one destination.
+        let destination = loaf_core::fsops::unique_name_avoiding(
+            &destination_dir,
+            name,
+            &|candidate| reserved_destinations.contains(candidate),
+        );
+        reserved_destinations.insert(destination.clone());
         transfers.push((path, destination));
     }
     if transfers.is_empty() {
@@ -2888,7 +2897,7 @@ fn transfer_between_panes(
                 let summary = if failed == 0 && skipped == 0 {
                     format!("{verb} {completed} item(s) to the other pane")
                 } else {
-                    format!("{verb} {completed} of {total} item(s); {failed} failed, {} skipped", skipped)
+                    format!("{verb} {completed} of {selected_count} selected item(s); {failed} failed, {skipped} skipped")
                 };
                 if let Some(error) = first_error {
                     source_status.set_text(&format!("{summary}. First error: {error}"));
