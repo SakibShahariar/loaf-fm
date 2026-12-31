@@ -131,6 +131,30 @@ fn build_ui(app: &adw::Application) {
     let file_list = gtk::ListBox::new();
     file_list.add_css_class("boxed-list");
     file_list.set_selection_mode(gtk::SelectionMode::Multiple);
+    {
+        let nav = navigation.clone();
+        let location_entry = location.clone();
+        let list = file_list.clone();
+        let status_label = status.clone();
+        file_list.connect_row_activated(move |_, row| {
+            let Some(name) = row.tooltip_text() else { return };
+            let current = nav.borrow().current.clone();
+            let target = current.join(name.as_str());
+            if target.is_dir() {
+                navigate(&nav, &target, true);
+                location_entry.set_text(&target.to_string_lossy());
+                populate_files(&list, &target, &nav, &location_entry, &status_label);
+            } else {
+                let uri = gtk::gio::File::for_path(&target).uri();
+                if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(
+                    &uri,
+                    None::<&gtk::gio::AppLaunchContext>,
+                ) {
+                    status_label.set_text(&format!("Could not open file: {error}"));
+                }
+            }
+        });
+    }
     files_scroll.set_child(Some(&file_list));
 
     let status = gtk::Label::new(None);
@@ -501,11 +525,8 @@ fn render_files(
             line.append(&size);
         }
 
-        let open_button = gtk::Button::new();
-        open_button.set_child(Some(&line));
-        open_button.add_css_class("flat");
-        open_button.set_hexpand(true);
-        row.set_child(Some(&open_button));
+        row.set_activatable(true);
+        row.set_child(Some(&line));
 
         // A native GTK popover exposes the existing freedesktop Trash service.
         let popover = gtk::Popover::new();
@@ -621,22 +642,6 @@ fn render_files(
                 Err(error) => trash_status.set_text(&format!("Could not move to Trash: {error}")),
             }
         });
-        open_button.connect_clicked(move |_| {
-            if target.is_dir() {
-                navigate(&nav_ref, &target, true);
-                location_ref.set_text(&target.to_string_lossy());
-                populate_files(&list_ref, &target, &nav_ref, &location_ref, &status_ref);
-            } else {
-                let uri = gtk::gio::File::for_path(&target).uri();
-                if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(
-                    &uri,
-                    None::<&gtk::gio::AppLaunchContext>,
-                ) {
-                    status_ref.set_text(&format!("Could not open file: {error}"));
-                }
-            }
-        });
-
         list.append(&row);
     }
 
