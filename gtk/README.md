@@ -32,7 +32,7 @@ maintaining a second implementation of file classification and natural sorting.
 - folder navigation, back/forward/up, refresh, and editable location entry
 - background directory scanning so slow folders do not block the GTK event loop
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
-- in-folder search and a Show Hidden toggle, applied consistently to both presentations
+- in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - separate responsive icon-card grid and detailed metadata list, switchable without rescanning the folder
 - live sorting by name, modification time, size, or type, with ascending/descending direction; sorting reuses the in-memory entries rather than rescanning the directory
 - path-keyed selection state shared by both renderers; selection survives presentation switches, sorting changes, and refreshes for paths that still exist
