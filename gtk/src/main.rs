@@ -1115,8 +1115,10 @@ fn render_files(
         }
     }
 
-    let summary = if count == 0 && total > 0 {
-        "No visible items — try Show Hidden".to_string()
+    let summary = if count == 0 && total > 0 && filter_active {
+        "No matching files".to_string()
+    } else if count == 0 && total > 0 {
+        "No visible items — try Show Hidden or Show Backups".to_string()
     } else if filter_active {
         format!("{count} of {total} items")
     } else {
