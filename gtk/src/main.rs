@@ -276,6 +276,46 @@ fn build_ui(app: &adw::Application) {
         });
     }
 
+    // Familiar file-manager shortcuts. Keep them on the window so they
+    // work regardless of which child widget currently owns focus.
+    let keys = gtk::EventControllerKey::new();
+    {
+        let location_entry = location.clone();
+        let search_entry = search.clone();
+        let hidden_toggle = show_hidden.clone();
+        let nav = navigation.clone();
+        let refresh = refresh_view.clone();
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+            if control && key == gtk::gdk::Key::l {
+                location_entry.grab_focus();
+                location_entry.select_region(0, -1);
+                gtk::glib::Propagation::Stop
+            } else if control && key == gtk::gdk::Key::f {
+                search_entry.grab_focus();
+                gtk::glib::Propagation::Stop
+            } else if control && key == gtk::gdk::Key::h {
+                hidden_toggle.set_active(!hidden_toggle.is_active());
+                gtk::glib::Propagation::Stop
+            } else if key == gtk::gdk::Key::F5 {
+                refresh();
+                gtk::glib::Propagation::Stop
+            } else if modifiers.contains(gtk::gdk::ModifierType::ALT_MASK)
+                && key == gtk::gdk::Key::Up
+            {
+                let parent = nav.borrow().current.parent().map(Path::to_path_buf);
+                if let Some(path) = parent {
+                    navigate(&nav, &path, true);
+                    refresh();
+                }
+                gtk::glib::Propagation::Stop
+            } else {
+                gtk::glib::Propagation::Proceed
+            }
+        });
+    }
+    window.add_controller(keys);
+
     refresh_view();
     window.present();
 }
