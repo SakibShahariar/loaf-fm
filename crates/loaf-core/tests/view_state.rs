@@ -99,6 +99,29 @@ mod tests {
         assert!(!state.is_selected("/tmp/.hidden"));
     }
 
+
+    #[test]
+    fn smart_search_filters_are_shared_with_file_view_state() {
+        let mut small = entry("notes.txt", false);
+        small.size = 1024;
+        let mut large = entry("recording.mp4", false);
+        large.size = 24 * 1024 * 1024;
+        let mut state = FileViewState::default();
+        state.set_entries(vec![small, large]);
+        state.set_filter(">10mb");
+        let names: Vec<_> = state.visible_entries().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec!["recording.mp4"]);
+    }
+
+    #[test]
+    fn typing_a_dot_can_reveal_matching_dotfiles_without_show_hidden() {
+        let mut state = FileViewState::default();
+        state.set_entries(vec![entry(".config", true), entry("Documents", false)]);
+        state.set_filter(".con");
+        let names: Vec<_> = state.visible_entries().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec![".config"]);
+    }
+
     #[test]
     fn presentation_switch_does_not_reset_selection_or_filter() {
         let mut state = FileViewState::default();
