@@ -914,6 +914,28 @@ fn render_files(
         empty.append(&subtitle);
         row.set_child(Some(&empty));
         list.append(&row);
+
+        if let Some(grid) = grid.as_ref() {
+            let grid_child = gtk::FlowBoxChild::new();
+            grid_child.set_selectable(false);
+            grid_child.set_activatable(false);
+            let grid_empty = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            grid_empty.set_halign(gtk::Align::Center);
+            grid_empty.set_valign(gtk::Align::Center);
+            grid_empty.set_size_request(260, 220);
+            let grid_image = gtk::Image::from_icon_name("folder-open-symbolic");
+            grid_image.set_pixel_size(56);
+            grid_image.add_css_class("dim-label");
+            let grid_title = gtk::Label::new(Some("This folder is empty"));
+            grid_title.add_css_class("title-3");
+            let grid_subtitle = gtk::Label::new(Some("Items you add here will appear in this folder."));
+            grid_subtitle.add_css_class("dim-label");
+            grid_empty.append(&grid_image);
+            grid_empty.append(&grid_title);
+            grid_empty.append(&grid_subtitle);
+            grid_child.set_child(Some(&grid_empty));
+            grid.append(&grid_child);
+        }
     }
 
     let summary = if count == 0 && total > 0 {
