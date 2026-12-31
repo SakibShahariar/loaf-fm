@@ -717,6 +717,24 @@ fn build_ui(app: &adw::Application) {
 }
 
 
+const MAX_IMAGE_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
+
+fn is_previewable_image(name: &str) -> bool {
+    matches!(
+        listing::extension(name).as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
+    )
+}
+
+fn is_previewable_text(name: &str) -> bool {
+    matches!(
+        listing::extension(name).as_str(),
+        "txt" | "md" | "markdown" | "rs" | "toml" | "json" | "yaml" | "yml"
+            | "xml" | "css" | "js" | "ts" | "py" | "sh" | "log" | "csv"
+            | "ini" | "conf" | "html" | "c" | "cpp" | "h" | "hpp"
+    )
+}
+
 fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
     let state = nav.borrow();
     let selected = state.view.visible_entries()
@@ -756,12 +774,8 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     body.set_margin_end(18);
     body.set_vexpand(true);
 
-    let ext = listing::extension(name);
-    let image_file = matches!(
-        ext.as_str(),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
-    );
-    if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= 32 * 1024 * 1024) {
+    let image_file = is_previewable_image(name);
+    if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_IMAGE_PREVIEW_BYTES) {
         let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
         picture.set_can_shrink(true);
         picture.set_keep_aspect_ratio(true);
@@ -771,12 +785,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         picture.set_valign(gtk::Align::Fill);
         body.append(&picture);
     } else {
-        let text_file = matches!(
-            ext.as_str(),
-            "txt" | "md" | "markdown" | "rs" | "toml" | "json" | "yaml" | "yml"
-                | "xml" | "css" | "js" | "ts" | "py" | "sh" | "log" | "csv"
-                | "ini" | "conf" | "html" | "c" | "cpp" | "h" | "hpp"
-        );
+        let text_file = is_previewable_text(name);
         let metadata = std::fs::metadata(path).ok();
         if text_file && metadata.as_ref().is_some_and(|meta| meta.len() <= 1024 * 1024) {
             match std::fs::read_to_string(path) {
@@ -1220,13 +1229,9 @@ fn render_files(
             // Match the Qt grid's thumbnail-first presentation for common
             // raster images. Keep themed file icons for folders, videos,
             // documents, and formats GTK's image loaders may not support.
-            let image_ext = listing::extension(&entry.name);
             let supports_preview = !is_dir
-                && entry.size <= 32 * 1024 * 1024
-                && matches!(
-                    image_ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
-                );
+                && entry.size <= MAX_IMAGE_PREVIEW_BYTES
+                && is_previewable_image(&entry.name);
             let icon_widget: gtk::Widget = if supports_preview {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
                 picture.set_size_request(76, 68);
