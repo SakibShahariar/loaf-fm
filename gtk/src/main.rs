@@ -766,6 +766,8 @@ fn build_ui(app: &adw::Application) {
         let list = secondary_list.clone();
         let entry = secondary_location.clone();
         let status_label = secondary_status.clone();
+        let hidden_toggle = secondary_hidden.clone();
+        let backup_toggle = secondary_backups.clone();
         let seed = tab_seed.clone();
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
@@ -781,6 +783,19 @@ fn build_ui(app: &adw::Application) {
                     entry.set_text(&path.to_string_lossy());
                     populate_files(&list, &path, &nav, &entry, &status_label);
                 }
+                return gtk::glib::Propagation::Stop;
+            }
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::h || key == gtk::gdk::Key::H)
+            {
+                backup_toggle.set_active(!backup_toggle.is_active());
+                return gtk::glib::Propagation::Stop;
+            }
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && (key == gtk::gdk::Key::h || key == gtk::gdk::Key::H)
+            {
+                hidden_toggle.set_active(!hidden_toggle.is_active());
                 return gtk::glib::Propagation::Stop;
             }
             if key == gtk::gdk::Key::F5 {
