@@ -1667,12 +1667,24 @@ fn trash_selected(
         }
     };
     let total = targets.len();
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let processed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let current = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let worker_cancelled = cancelled.clone();
+    let worker_processed = processed.clone();
+    let worker_current = current.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut moved = 0usize;
         let mut failed = 0usize;
         let mut first_error = None;
         for path in targets {
+            if worker_cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            if let Ok(mut name) = worker_current.lock() {
+                *name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+            }
             match loaf_core::trash::trash(&path) {
                 Ok(_) => moved += 1,
                 Err(error) => {
@@ -1682,23 +1694,74 @@ fn trash_selected(
                     }
                 }
             }
+            worker_processed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        let _ = sender.send((moved, failed, first_error));
+        let was_cancelled = worker_cancelled.load(std::sync::atomic::Ordering::Relaxed);
+        let _ = sender.send((moved, failed, first_error, was_cancelled));
     });
 
-    status.set_text(&format!("Moving {total} item(s) to Trash…"));
+    let progress_window = gtk::Window::builder()
+        .title("Moving items to Trash")
+        .default_width(400)
+        .modal(true)
+        .deletable(false)
+        .build();
+    if let Some(parent) = status.root().and_then(|root| root.downcast::<gtk::Window>().ok()) {
+        progress_window.set_transient_for(Some(&parent));
+    }
+    let progress_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    progress_box.set_margin_top(18);
+    progress_box.set_margin_bottom(18);
+    progress_box.set_margin_start(18);
+    progress_box.set_margin_end(18);
+    let title = gtk::Label::new(Some(&format!("Moving {total} item(s) to Trash")));
+    title.set_xalign(0.0);
+    let detail = gtk::Label::new(Some("Preparing…"));
+    detail.set_xalign(0.0);
+    detail.add_css_class("dim-label");
+    let progress = gtk::ProgressBar::new();
+    progress.set_show_text(true);
+    let cancel = gtk::Button::with_label("Cancel");
+    cancel.set_halign(gtk::Align::End);
+    {
+        let cancelled = cancelled.clone();
+        cancel.connect_clicked(move |button| {
+            cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+            button.set_sensitive(false);
+            button.set_label("Cancelling…");
+        });
+    }
+    progress_box.append(&title);
+    progress_box.append(&detail);
+    progress_box.append(&progress);
+    progress_box.append(&cancel);
+    progress_window.set_child(Some(&progress_box));
+    progress_window.present();
+
     let nav = nav.clone();
     let list = list.clone();
     let location = location.clone();
     let status = status.clone();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        let count = processed.load(std::sync::atomic::Ordering::Relaxed);
+        progress.set_fraction(if total == 0 { 1.0 } else { count as f64 / total as f64 });
+        progress.set_text(Some(&format!("{count} / {total}")));
+        let name = current.lock().ok().map(|value| value.clone()).unwrap_or_default();
+        if !name.is_empty() {
+            detail.set_text(&format!("Current item: {name}"));
+        }
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            detail.set_text("Finishing the current item; remaining items will be left untouched…");
+        }
         match receiver.try_recv() {
-            Ok((moved, failed, first_error)) => {
+            Ok((moved, failed, first_error, was_cancelled)) => {
                 if moved > 0 {
-                    let current = nav.borrow().current.clone();
-                    populate_files(&list, &current, &nav, &location, &status);
+                    let current_path = nav.borrow().current.clone();
+                    populate_files(&list, &current_path, &nav, &location, &status);
                 }
-                let summary = if failed == 0 {
+                let summary = if was_cancelled {
+                    format!("Moved {moved} of {total} items to Trash before cancellation; {failed} failed")
+                } else if failed == 0 {
                     if moved == 1 { "Moved 1 item to Trash".to_string() }
                     else { format!("Moved {moved} items to Trash") }
                 } else {
@@ -1709,11 +1772,13 @@ fn trash_selected(
                 } else {
                     status.set_text(&summary);
                 }
+                progress_window.close();
                 gtk::glib::ControlFlow::Break
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 status.set_text("The Trash operation stopped unexpectedly");
+                progress_window.close();
                 gtk::glib::ControlFlow::Break
             }
         }
