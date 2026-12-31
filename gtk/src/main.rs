@@ -677,7 +677,7 @@ fn build_ui(app: &adw::Application) {
                 grid.unselect_all();
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::space
-                && !parent_window.upgrade().and_then(|parent| parent.focus()).is_some_and(|focus| {
+                && !parent_window.upgrade().and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent)).is_some_and(|focus| {
                     focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>()
                 })
             {
@@ -719,7 +719,7 @@ fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
         .map(|entry| PathBuf::from(&entry.path))
 }
 
-fn show_quick_look(parent: &gtk::Window, path: &Path) {
+fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("Preview");
     let preview = gtk::Window::builder()
         .title(name)
