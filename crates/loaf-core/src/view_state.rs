@@ -11,8 +11,8 @@ use crate::listing::{self, Entry, SortSpec};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Presentation {
-    #[default]
     Grid,
+    #[default]
     List,
 }
 
