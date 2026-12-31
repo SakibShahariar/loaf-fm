@@ -788,10 +788,23 @@ fn build_ui(app: &adw::Application) {
         let grid = file_grid.clone();
         let parent_window = window.downgrade();
         let add_tab_shortcut = add_tab.clone();
+        let tab_buttons_shortcut = tab_buttons.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::t {
                 add_tab_shortcut.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control && (key == gtk::gdk::Key::Page_Up || key == gtk::gdk::Key::Page_Down) {
+                let (active, count) = (nav.borrow().active_tab, tab_buttons_shortcut.borrow().len());
+                if count > 1 {
+                    let next = if key == gtk::gdk::Key::Page_Up {
+                        (active + count - 1) % count
+                    } else {
+                        (active + 1) % count
+                    };
+                    let button = tab_buttons_shortcut.borrow().get(next).cloned();
+                    if let Some(button) = button { button.emit_clicked(); }
+                }
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::l {
                 location_entry.grab_focus();
