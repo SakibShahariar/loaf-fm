@@ -38,9 +38,8 @@ maintaining a second implementation of file classification and natural sorting.
 - path-keyed selection state shared by both renderers; selection survives presentation switches, sorting changes, and refreshes for paths that still exist
 - multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+A, Escape, F5, and Alt+Up shortcuts
 - single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
-- matching rename/copy/move/trash context actions from grid cards and list rows
+- matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows
 - open files with the desktop's default application
-- Rename, Copy to…, Move to…, and Move to Trash context actions
 - copy/move operations run off the UI thread and reuse Loaf's existing filesystem transfer engine
 
 This remains an incremental port, not feature parity yet. The Qt application is
