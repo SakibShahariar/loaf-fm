@@ -13,3 +13,6 @@ pub mod listing;
 
 #[path = "../../../src/fsops.rs"]
 pub mod fsops;
+
+#[path = "../../../src/trash.rs"]
+pub mod trash;
