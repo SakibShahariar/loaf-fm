@@ -755,7 +755,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
     );
-    if image_file {
+    if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= 32 * 1024 * 1024) {
         let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
         picture.set_can_shrink(true);
         picture.set_keep_aspect_ratio(true);
@@ -793,6 +793,8 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         } else {
             let message = if path.is_dir() {
                 "Folder preview"
+            } else if image_file {
+                "Image preview is limited to files up to 32 MiB"
             } else if text_file {
                 "Text preview is limited to files up to 1 MiB"
             } else {
@@ -804,6 +806,19 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
 
     root.append(&body);
     preview.set_child(Some(&root));
+    let preview_keys = gtk::EventControllerKey::new();
+    let preview_weak = preview.downgrade();
+    preview_keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            if let Some(preview) = preview_weak.upgrade() {
+                preview.close();
+            }
+            gtk::glib::Propagation::Stop
+        } else {
+            gtk::glib::Propagation::Proceed
+        }
+    });
+    preview.add_controller(preview_keys);
     preview.present();
 }
 
@@ -1201,6 +1216,7 @@ fn render_files(
             // documents, and formats GTK's image loaders may not support.
             let image_ext = listing::extension(&entry.name);
             let supports_preview = !is_dir
+                && entry.size <= 32 * 1024 * 1024
                 && matches!(
                     image_ext.as_str(),
                     "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff"
