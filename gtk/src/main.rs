@@ -411,7 +411,7 @@ fn build_ui(app: &adw::Application) {
     tab_strip.set_margin_bottom(6);
     let tab_buttons = Rc::new(RefCell::new(Vec::<gtk::Button>::new()));
     let add_tab = gtk::Button::with_label("+");
-    add_tab.set_tooltip_text(Some("New tab (Ctrl+T); close current tab with Ctrl+W"));
+    add_tab.set_tooltip_text(Some("New tab (Ctrl+T)"));
     tab_strip.append(&add_tab);
 
     let initial_tab = gtk::Button::with_label("Home");
@@ -770,37 +770,10 @@ fn build_ui(app: &adw::Application) {
         let grid = file_grid.clone();
         let parent_window = window.downgrade();
         let add_tab_shortcut = add_tab.clone();
-        let tab_strip_shortcut = tab_strip.clone();
-        let tab_buttons_shortcut = tab_buttons.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::t {
                 add_tab_shortcut.emit_clicked();
-                gtk::glib::Propagation::Stop
-            } else if control && key == gtk::gdk::Key::w {
-                let closed = {
-                    let mut state = nav.borrow_mut();
-                    if state.tabs.len() <= 1 {
-                        None
-                    } else {
-                        let index = state.active_tab.min(state.tabs.len() - 1);
-                        state.tabs.remove(index);
-                        state.tab_back.remove(index);
-                        state.tab_forward.remove(index);
-                        state.active_tab = index.min(state.tabs.len() - 1);
-                        state.back = state.tab_back[state.active_tab].clone();
-                        state.forward = state.tab_forward[state.active_tab].clone();
-                        Some((index, state.tabs[state.active_tab].clone()))
-                    }
-                };
-                if let Some((index, path)) = closed {
-                    if index < tab_buttons_shortcut.borrow().len() {
-                        let button = tab_buttons_shortcut.borrow_mut().remove(index);
-                        tab_strip_shortcut.remove(&button);
-                    }
-                    navigate(&nav, &path, false);
-                    refresh();
-                }
                 gtk::glib::Propagation::Stop
             } else if control && key == gtk::gdk::Key::l {
                 location_entry.grab_focus();
