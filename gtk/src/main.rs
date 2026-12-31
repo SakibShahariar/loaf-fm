@@ -13,6 +13,8 @@ struct Navigation {
     forward: Vec<PathBuf>,
     view: FileViewState,
     grid: Option<gtk::FlowBox>,
+    tabs: Vec<PathBuf>,
+    active_tab: usize,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -34,6 +36,8 @@ fn build_ui(app: &adw::Application) {
 
     let navigation = Rc::new(RefCell::new(Navigation {
         current: home.clone(),
+        tabs: vec![home.clone()],
+        active_tab: 0,
         ..Default::default()
     }));
 
@@ -371,6 +375,7 @@ fn build_ui(app: &adw::Application) {
 
     root.append(&header);
     root.append(&toolbar);
+    root.append(&tab_strip);
     root.append(&content);
     window.set_content(Some(&root));
 
@@ -395,6 +400,79 @@ fn build_ui(app: &adw::Application) {
             populate_files(&list, &current, &nav, &location_entry, &status_label);
         }
     };
+
+    // Tabs keep independent locations and navigation histories while reusing
+    // the same file view widgets. Switching tabs never creates another window.
+    let tab_strip = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tab_strip.set_margin_start(12);
+    tab_strip.set_margin_end(12);
+    tab_strip.set_margin_top(4);
+    tab_strip.set_margin_bottom(6);
+    let tab_buttons = Rc::new(RefCell::new(Vec::<gtk::Button>::new()));
+    let add_tab = gtk::Button::with_label("+");
+    add_tab.set_tooltip_text(Some("New tab (Ctrl+T)"));
+    tab_strip.append(&add_tab);
+
+    let initial_tab = gtk::Button::with_label("Home");
+    initial_tab.add_css_class("pill");
+    tab_strip.prepend(&initial_tab);
+    tab_buttons.borrow_mut().push(initial_tab.clone());
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location_entry = location.clone();
+        let status_label = status.clone();
+        initial_tab.connect_clicked(move |_| {
+            let target = {
+                let mut state = nav.borrow_mut();
+                state.active_tab = 0;
+                state.tabs.first().cloned().unwrap_or_else(|| state.current.clone())
+            };
+            navigate(&nav, &target, false);
+            location_entry.set_text(&target.to_string_lossy());
+            populate_files(&list, &target, &nav, &location_entry, &status_label);
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location_entry = location.clone();
+        let status_label = status.clone();
+        let strip = tab_strip.clone();
+        let buttons = tab_buttons.clone();
+        add_tab.connect_clicked(move |_| {
+            let target = nav.borrow().current.clone();
+            let index = {
+                let mut state = nav.borrow_mut();
+                state.tabs.push(target.clone());
+                state.active_tab = state.tabs.len() - 1;
+                state.back.clear();
+                state.forward.clear();
+                state.active_tab
+            };
+            let button = gtk::Button::with_label(&format!("Tab {}", index + 1));
+            button.add_css_class("pill");
+            let nav_for_button = nav.clone();
+            let list_for_button = list.clone();
+            let location_for_button = location_entry.clone();
+            let status_for_button = status_label.clone();
+            button.connect_clicked(move |_| {
+                let target = {
+                    let mut state = nav_for_button.borrow_mut();
+                    state.active_tab = index;
+                    state.tabs.get(index).cloned().unwrap_or_else(|| state.current.clone())
+                };
+                navigate(&nav_for_button, &target, false);
+                location_for_button.set_text(&target.to_string_lossy());
+                populate_files(&list_for_button, &target, &nav_for_button, &location_for_button, &status_for_button);
+            });
+            strip.insert_child_after(&button, buttons.borrow().last());
+            buttons.borrow_mut().push(button);
+            location_entry.set_text(&target.to_string_lossy());
+            populate_files(&list, &target, &nav, &location_entry, &status_label);
+        });
+    }
+
 
     {
         let list = file_list.clone();
@@ -1011,6 +1089,12 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
 
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     let mut state = nav.borrow_mut();
+    if state.tabs.is_empty() {
+        state.tabs.push(path.to_path_buf());
+        state.active_tab = 0;
+    } else if state.active_tab < state.tabs.len() {
+        state.tabs[state.active_tab] = path.to_path_buf();
+    }
     if remember && state.current != path {
         let old = state.current.clone();
         state.back.push(old);
