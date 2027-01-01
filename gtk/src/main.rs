@@ -6378,7 +6378,11 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
         }
         if let Ok(modified) = meta.modified() {
             if let Ok(age) = modified.duration_since(std::time::UNIX_EPOCH) {
-                facts.push(format!("Modified: {}", age.as_secs()));
+                if let Ok(date) = gtk::glib::DateTime::from_unix_local(age.as_secs() as i64) {
+                    if let Ok(formatted) = date.format("%x %H:%M:%S") {
+                        facts.push(format!("Modified: {formatted}"));
+                    }
+                }
             }
         }
     }
