@@ -6417,6 +6417,54 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     open_with_status.add_css_class("dim-label");
     let is_openable = is_file || is_dir;
     open_with_button.set_visible(is_openable);
+    let open_with_heading = gtk::Label::new(Some("Default application for this file type"));
+    open_with_heading.set_xalign(0.0);
+    open_with_heading.add_css_class("heading");
+    open_with_page.append(&open_with_heading);
+    let (content_type, _) = gtk::gio::content_type_guess(Some(path), None);
+    let default_app_id = gtk::gio::AppInfo::default_for_type(&content_type, false)
+        .and_then(|app| app.id().map(|id| id.to_string()));
+    let app_list = gtk::ListBox::new();
+    app_list.add_css_class("boxed-list");
+    app_list.set_selection_mode(gtk::SelectionMode::None);
+    let mut first_app_check: Option<gtk::CheckButton> = None;
+    for app in gtk::gio::AppInfo::all_for_type(&content_type) {
+        let check = gtk::CheckButton::with_label(&app.display_name());
+        if let Some(group) = first_app_check.as_ref() {
+            check.set_group(Some(group));
+        } else {
+            first_app_check = Some(check.clone());
+        }
+        check.set_active(app.id().as_deref() == default_app_id.as_deref());
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&check));
+        app_list.append(&row);
+        let app = app.clone();
+        let content_type = content_type.clone();
+        let status = open_with_status.clone();
+        check.connect_toggled(move |check| {
+            if check.is_active() {
+                match app.set_as_default_for_type(&content_type) {
+                    Ok(()) => status.set_text(&format!("{} is now the default application.", app.display_name())),
+                    Err(error) => status.set_text(&format!("Could not set default application: {error}")),
+                }
+            }
+        });
+    }
+    if app_list.first_child().is_none() {
+        let empty = gtk::Label::new(Some("No installed application declares support for this file type."));
+        empty.set_xalign(0.0);
+        empty.set_wrap(true);
+        empty.add_css_class("dim-label");
+        open_with_page.append(&empty);
+    } else {
+        let app_scroll = gtk::ScrolledWindow::builder()
+            .min_content_height(180)
+            .vexpand(true)
+            .child(&app_list)
+            .build();
+        open_with_page.append(&app_scroll);
+    }
     open_with_page.append(&open_with_button);
     open_with_page.append(&open_with_status);
     {
