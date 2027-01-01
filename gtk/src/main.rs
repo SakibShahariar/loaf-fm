@@ -4431,14 +4431,14 @@ fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
     });
 }
 
-fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f64, height: f64) {
+fn build_office_slides_notebook(slides: &[serde_json::Value], width: f64, height: f64, scale: f64) -> gtk::Notebook {
     let notebook = gtk::Notebook::new();
     notebook.set_hexpand(true);
     notebook.set_vexpand(true);
     for (index, slide) in slides.iter().enumerate() {
         let canvas = gtk::Fixed::new();
-        let slide_width = width.clamp(320.0, 2400.0) as i32;
-        let slide_height = height.clamp(180.0, 1600.0) as i32;
+        let slide_width = (width.clamp(320.0, 2400.0) * scale).clamp(240.0, 4800.0) as i32;
+        let slide_height = (height.clamp(180.0, 1600.0) * scale).clamp(135.0, 3200.0) as i32;
         canvas.set_size_request(slide_width, slide_height);
         let background = safe_office_color(&slide["back"]);
         let background2 = safe_office_color(&slide["back2"]);
@@ -4455,17 +4455,17 @@ fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f6
         }
         if let Some(items) = slide["items"].as_array() {
             for item in items {
-                let x = item["x"].as_f64().unwrap_or(0.0).clamp(0.0, slide_width as f64) as f32;
-                let y = item["y"].as_f64().unwrap_or(0.0).clamp(0.0, slide_height as f64) as f32;
-                let w = item["w"].as_f64().unwrap_or(180.0).clamp(24.0, slide_width as f64) as i32;
-                let h = item["h"].as_f64().unwrap_or(48.0).clamp(20.0, slide_height as f64) as i32;
+                let x = (item["x"].as_f64().unwrap_or(0.0) * scale).clamp(0.0, slide_width as f64) as f32;
+                let y = (item["y"].as_f64().unwrap_or(0.0) * scale).clamp(0.0, slide_height as f64) as f32;
+                let w = (item["w"].as_f64().unwrap_or(180.0) * scale).clamp(24.0, slide_width as f64) as i32;
+                let h = (item["h"].as_f64().unwrap_or(48.0) * scale).clamp(20.0, slide_height as f64) as i32;
                 let widget: gtk::Widget = if let Some(uri) = item["picture"].as_str().filter(|value| value.starts_with("file://")) {
                     let picture = gtk::Picture::for_file(&gtk::gio::File::for_uri(uri));
                     picture.set_can_shrink(true);
                     picture.set_keep_aspect_ratio(true);
                     picture.upcast()
                 } else {
-                    let label = office_page_label(item["html"].as_str().unwrap_or(""), 1.0);
+                    let label = office_page_label(item["html"].as_str().unwrap_or(""), scale);
                     label.set_size_request(w, h);
                     let frame = gtk::Frame::new(None);
                     frame.set_child(Some(&label));
@@ -4499,7 +4499,64 @@ fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f6
             .build();
         notebook.append_page(&scroll, Some(&gtk::Label::new(Some(&format!("Slide {}", index + 1)))));
     }
-    body.append(&notebook);
+    notebook
+}
+
+fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f64, height: f64) {
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_halign(gtk::Align::Center);
+    let zoom_out = gtk::Button::with_label("−");
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    let zoom_reset = gtk::Button::with_label("Reset");
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&zoom_reset);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.set_hexpand(true);
+    content.set_vexpand(true);
+    body.append(&toolbar);
+    body.append(&content);
+    let slides = Rc::new(slides.to_vec());
+    let scale = Rc::new(Cell::new(1.0f64));
+    let render = {
+        let content = content.clone();
+        let slides = slides.clone();
+        move |value: f64| {
+            while let Some(child) = content.first_child() {
+                content.remove(&child);
+            }
+            content.append(&build_office_slides_notebook(&slides, width, height, value));
+        }
+    };
+    render(scale.get());
+    {
+        let scale = scale.clone();
+        let render = render.clone();
+        let label = zoom_label.clone();
+        zoom_out.connect_clicked(move |_| {
+            scale.set((scale.get() - 0.1).max(0.5));
+            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render(scale.get());
+        });
+    }
+    {
+        let scale = scale.clone();
+        let render = render.clone();
+        let label = zoom_label.clone();
+        zoom_in.connect_clicked(move |_| {
+            scale.set((scale.get() + 0.1).min(3.0));
+            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render(scale.get());
+        });
+    }
+    zoom_reset.connect_clicked(move |_| {
+        scale.set(1.0);
+        zoom_label.set_text("100%");
+        render(1.0);
+    });
 }
 
 fn append_office_json(body: &gtk::Box, document: &serde_json::Value) {
