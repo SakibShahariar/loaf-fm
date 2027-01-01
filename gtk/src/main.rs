@@ -3276,7 +3276,7 @@ fn code_highlight_spans(source: &str, language: &str) -> Vec<(usize, usize, &'st
     let chars: Vec<char> = source.chars().collect();
     let mut spans = Vec::new();
     let mut i = 0usize;
-    let hash_comments = matches!(lang.as_str(), "python" | "py" | "shell" | "bash" | "sh" | "yaml" | "toml" | "ini");
+    let hash_comments = matches!(lang.as_str(), "python" | "py" | "shell" | "bash" | "sh" | "yaml" | "toml" | "ini" | "nix" | "perl" | "conf" | "cfg" | "env");
     let keywords: &[&str] = match lang.as_str() {
         "rust" | "rs" => &["as","async","await","break","const","continue","crate","dyn","else","enum","extern","false","fn","for","if","impl","in","let","loop","match","mod","move","mut","pub","ref","return","self","Self","static","struct","super","trait","true","type","unsafe","use","where","while"],
         "python" | "py" => &["and","as","assert","async","await","break","class","continue","def","del","elif","else","except","False","finally","for","from","global","if","import","in","is","lambda","None","nonlocal","not","or","pass","raise","return","True","try","while","with","yield"],
@@ -3300,6 +3300,14 @@ fn code_highlight_spans(source: &str, language: &str) -> Vec<(usize, usize, &'st
             spans.push((start, i, "comment"));
             continue;
         }
+        if ch == '-' && chars.get(i + 1) == Some(&'-')
+            && matches!(lang.as_str(), "sql" | "lua" | "haskell" | "elm")
+        {
+            i += 2;
+            while i < chars.len() && chars[i] != '\n' { i += 1; }
+            spans.push((start, i, "comment"));
+            continue;
+        }
         if ch == '/' && chars.get(i + 1) == Some(&'*') {
             i += 2;
             while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') { i += 1; }
@@ -3309,6 +3317,13 @@ fn code_highlight_spans(source: &str, language: &str) -> Vec<(usize, usize, &'st
         }
         if matches!(ch, '"' | '\'' | '`') {
             let quote = ch;
+            if quote == '\'' && matches!(lang.as_str(), "rust" | "rs") {
+                let line_end = chars[i..].iter().position(|value| *value == '\n').map(|offset| i + offset).unwrap_or(chars.len());
+                if !chars[i + 1..line_end].contains(&'\'') {
+                    i += 1;
+                    continue;
+                }
+            }
             i += 1;
             while i < chars.len() {
                 if chars[i] == '\\' {
@@ -3380,15 +3395,26 @@ fn preview_code_language(name: &str) -> &'static str {
     match listing::extension(name).as_str() {
         "rs" => "rust",
         "py" | "pyw" => "python",
-        "js" | "mjs" | "cjs" | "ts" | "jsx" | "tsx" => "javascript",
+        "js" | "mjs" | "cjs" | "ts" | "mts" | "cts" | "jsx" | "tsx" => "javascript",
         "c" | "h" => "c",
         "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
-        "sh" | "bash" | "zsh" | "fish" => "shell",
-        "json" | "json5" | "jsonc" => "json",
-        "yaml" | "yml" | "toml" | "ini" | "conf" => "yaml",
-        "html" | "htm" | "xml" | "qml" | "xhtml" => "markup",
-        "css" | "scss" | "sass" | "less" => "css",
+        "java" | "kt" | "kts" | "scala" | "groovy" | "gradle" => "java",
+        "go" => "go",
+        "sh" | "bash" | "zsh" | "fish" | "nu" | "ps1" | "bat" | "cmd" => "shell",
+        "nix" => "nix",
+        "lua" => "lua",
         "sql" => "sql",
+        "pl" | "pm" => "perl",
+        "asm" | "s" => "asm",
+        "diff" | "patch" => "diff",
+        "json" | "json5" | "jsonc" => "json",
+        "yaml" | "yml" | "toml" | "ini" | "conf" | "cfg" | "properties" | "env" => "yaml",
+        "html" | "htm" | "xml" | "svg" | "qml" | "xhtml" | "vue" | "svelte" | "astro" => "markup",
+        "css" | "scss" | "sass" | "less" => "css",
+        "rb" | "php" | "swift" | "hs" | "ml" | "ex" | "exs" | "erl" | "clj" | "zig" | "dart"
+        | "r" | "jl" | "cs" | "fs" | "nim" | "cr" | "v" | "d" | "elm" | "purs" | "sol"
+        | "proto" | "graphql" | "gql" | "tf" | "hcl" | "glsl" | "vert" | "frag" | "wgsl"
+        | "cmake" | "make" | "meson" => "c_like",
         _ => "text",
     }
 }
