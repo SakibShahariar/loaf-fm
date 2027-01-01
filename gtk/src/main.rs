@@ -552,6 +552,12 @@ fn build_ui(app: &adw::Application) {
         .build();
     secondary_search.set_width_request(150);
     secondary_toolbar.append(&secondary_search);
+    let secondary_recursive_search = gtk::Button::with_label("Search Subfolders");
+    secondary_recursive_search.set_tooltip_text(Some("Search the second pane folder and its subfolders"));
+    secondary_toolbar.append(&secondary_recursive_search);
+    let secondary_search_contents = gtk::CheckButton::with_label("Contents");
+    secondary_search_contents.set_tooltip_text(Some("Also search inside small text files"));
+    secondary_toolbar.append(&secondary_search_contents);
     let secondary_copy_other = gtk::Button::with_label("Copy to Left");
     secondary_copy_other.set_tooltip_text(Some("Copy selected second-pane items to the primary pane"));
     let secondary_move_other = gtk::Button::with_label("Move to Left");
@@ -601,6 +607,31 @@ fn build_ui(app: &adw::Application) {
     secondary_list.set_activate_on_single_click(false);
     secondary_list_scroll.set_child(Some(&secondary_list));
     let secondary_status = gtk::Label::new(Some("Second pane is ready"));
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let query_entry = secondary_search.clone();
+        let hidden = secondary_hidden.clone();
+        let contents = secondary_search_contents.clone();
+        secondary_recursive_search.connect_clicked(move |_| {
+            let query = query_entry.text().trim().to_string();
+            if query.is_empty() {
+                status_label.set_text("Enter a search term first");
+                return;
+            }
+            start_recursive_search(
+                &query,
+                hidden.is_active(),
+                contents.is_active(),
+                &nav,
+                &list,
+                &entry,
+                &status_label,
+            );
+        });
+    }
     secondary_status.set_xalign(0.0);
     secondary_status.add_css_class("dim-label");
     secondary_status.set_margin_start(8);
