@@ -49,6 +49,7 @@ struct Navigation {
     // Keep the visible directory live, independently for each pane.
     directory_monitor: Option<gtk::gio::FileMonitor>,
     monitor_refresh_pending: Rc<Cell<bool>>,
+    recursive_search_active: bool,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -2416,6 +2417,9 @@ fn populate_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    // A normal directory scan ends recursive-search mode and reinstalls the
+    // pane-local monitor for the newly displayed folder.
+    nav.borrow_mut().recursive_search_active = false;
     // Replace the previous directory watch before starting this scan. The
     // monitor is pane-local, so split panes can watch unrelated locations.
     {
@@ -2448,7 +2452,11 @@ fn populate_files(
                     std::time::Duration::from_millis(220),
                     move || {
                         pending_again.set(false);
-                        if nav.borrow().current == watched {
+                        let should_refresh = {
+                            let state = nav.borrow();
+                            state.current == watched && !state.recursive_search_active
+                        };
+                        if should_refresh {
                             populate_files(&list, &watched, &nav, &location, &status);
                         }
                         gtk::glib::ControlFlow::Break
@@ -3790,7 +3798,12 @@ fn start_recursive_search(
     // The recursive engine already applies the query, including content
     // matches whose filenames do not contain it. Do not apply the local
     // filename-only filter a second time to those results.
-    nav.borrow_mut().view.set_filter("");
+    {
+        let mut state = nav.borrow_mut();
+        state.view.set_filter("");
+        state.directory_monitor = None;
+        state.recursive_search_active = true;
+    }
     let request_id = NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let generation = nav.borrow().scan_generation.clone();
     generation.store(request_id, std::sync::atomic::Ordering::Relaxed);
