@@ -32,7 +32,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 
 | Qt area | GTK status | Remaining parity work |
 |---|---|---|
-| `qml/QuickLook.qml`, `src/info.rs` | Partial | Basic raster/text preview exists; implement audio/video/GIF playback, PDF/document pages, office/EPUB previews, archive browsing, syntax highlighting, markdown rendering, zoom/pan, resize/move, links, and multiple preview windows. |
+| `qml/QuickLook.qml`, `src/info.rs` | Partial | Basic raster/text preview exists; implement audio/video/GIF playback, PDF/document pages, office/EPUB previews, syntax highlighting, markdown rendering, zoom/pan, resize/move, links, and multiple preview windows. |
 | `qml/editor/*`, `src/editor.rs` | Not started | Text editor, Markdown, image editing/annotation/crop, PDF editing, office editing, EPUB reader, font viewer, media player/editor, tabs, save/recovery, and unsaved-change handling. |
 | `src/markdown.rs`, `src/pdf*.rs`, `src/office/*`, `src/video.rs`, `src/epub.rs` | Not started | Reuse the existing Rust engines through the shared core and provide matching GTK presentation and interaction. |
 
