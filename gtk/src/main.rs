@@ -3354,11 +3354,11 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
         let list = list.clone();
         let breadcrumb = breadcrumb.clone();
         let status = status.clone();
-        let up = up.clone();
+        let up_for_signal = up.clone();
         let up_for_render = up.clone();
         let archive = archive.to_path_buf();
         let parent = parent.clone();
-        up.connect_clicked(move |_| {
+        up_for_signal.connect_clicked(move |_| {
             let Some(entries) = entries_state.borrow().clone() else { return };
             let directory = current.borrow().clone();
             if directory.is_empty() { return; }
