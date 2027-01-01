@@ -4208,14 +4208,18 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
             }
         }
         let recursive_permissions = gtk::CheckButton::with_label("Apply to everything inside");
-        recursive_permissions.set_visible(metadata.as_ref().is_some_and(|value| value.is_dir()));
+        let can_change_permissions = metadata.as_ref().is_some_and(|value| !value.file_type().is_symlink());
+        permission_grid.set_visible(can_change_permissions);
+        recursive_permissions.set_visible(can_change_permissions && metadata.as_ref().is_some_and(|value| value.is_dir()));
         let apply_permissions_button = gtk::Button::with_label("Apply Permissions");
+        apply_permissions_button.set_visible(can_change_permissions);
         let permission_status = gtk::Label::new(None);
         permission_status.set_xalign(0.0);
         permission_status.set_wrap(true);
         content.append(&permission_grid);
         content.append(&recursive_permissions);
         content.append(&apply_permissions_button);
+        permission_status.set_visible(can_change_permissions);
         content.append(&permission_status);
         {
             let path = path.to_path_buf();
@@ -5629,6 +5633,24 @@ mod tests {
         assert_eq!(files, 1);
         assert_eq!(directories, 1);
         assert_eq!(errors, 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recursive_permissions_skip_symbolic_links() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let root = std::env::temp_dir().join(format!("loaf-permissions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("nested/file"), b"x").unwrap();
+        let link = root.join("link");
+        symlink(root.join("nested/file"), &link).unwrap();
+        let (changed, _) = apply_permissions(&root, 0o700, true).unwrap();
+        assert_eq!(changed, 3);
+        assert_eq!(std::fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(root.join("nested/file")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(std::fs::symlink_metadata(link).unwrap().file_type().is_symlink());
         let _ = std::fs::remove_dir_all(root);
     }
 }
