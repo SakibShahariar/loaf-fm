@@ -7544,10 +7544,19 @@ fn show_properties_dialog(
             let (sender,receiver) = std::sync::mpsc::channel();
             let path = path.clone();
             let worker_cancel = cancel_flag.clone();
+            let visited = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let directories_scanned = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let worker_visited = visited.clone();
+            let worker_directories = directories_scanned.clone();
             std::thread::spawn(move || {
-                let result = disk_usage::DiskUsageTree::scan_cancellable(&path,&|| {
-                    worker_cancel.load(std::sync::atomic::Ordering::Relaxed)
-                });
+                let result = disk_usage::DiskUsageTree::scan_with_progress(
+                    &path,
+                    &|| worker_cancel.load(std::sync::atomic::Ordering::Relaxed),
+                    &mut |entries, directories| {
+                        worker_visited.store(entries,std::sync::atomic::Ordering::Relaxed);
+                        worker_directories.store(directories,std::sync::atomic::Ordering::Relaxed);
+                    },
+                );
                 let _ = sender.send(result);
             });
             let tree_state = tree_state.clone();
@@ -7561,6 +7570,8 @@ fn show_properties_dialog(
             let button = button.clone();
             let cancel_button = cancel_button.clone();
             let cancel_flag = cancel_flag.clone();
+            let visited = visited.clone();
+            let directories_scanned = directories_scanned.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(60),move || {
                 match receiver.try_recv() {
                     Ok(Ok(Some(tree))) => {
@@ -7588,6 +7599,12 @@ fn show_properties_dialog(
                     Err(std::sync::mpsc::TryRecvError::Empty) => {
                         if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
                             status.set_text("Cancelling disk usage analysis…");
+                        } else {
+                            status.set_text(&format!(
+                                "Scanning… {} entries in {} directories",
+                                visited.load(std::sync::atomic::Ordering::Relaxed),
+                                directories_scanned.load(std::sync::atomic::Ordering::Relaxed)
+                            ));
                         }
                         gtk::glib::ControlFlow::Continue
                     }
