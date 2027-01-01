@@ -6353,6 +6353,23 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     details.set_wrap(true);
     details.set_valign(gtk::Align::Start);
     content.append(&details);
+    let open_with_button = gtk::Button::with_label("Open With…");
+    let open_with_status = gtk::Label::new(None);
+    open_with_status.set_xalign(0.0);
+    open_with_status.set_wrap(true);
+    open_with_status.add_css_class("dim-label");
+    let is_openable = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir());
+    open_with_button.set_visible(is_openable);
+    content.append(&open_with_button);
+    content.append(&open_with_status);
+    {
+        let parent = parent.clone();
+        let path = path.to_path_buf();
+        let status = open_with_status.clone();
+        open_with_button.connect_clicked(move |_| {
+            show_open_with_dialog(&parent, &[path.clone()], &status);
+        });
+    }
     let folder_size_button = gtk::Button::with_label("Calculate Folder Size");
     let checksum_button = gtk::Button::with_label("Calculate MD5 and SHA-256");
     let extra_details = gtk::Label::new(None);
