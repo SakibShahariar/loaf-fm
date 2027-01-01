@@ -3088,11 +3088,14 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
 
     let extension = listing::extension(name);
     let is_pdf = extension == "pdf";
+    let is_office = is_office_preview_extension(&extension);
     let is_gif = extension == "gif";
     let is_audio = listing::is_audio_ext(&extension);
     let is_video = !is_audio && !is_gif && listing::is_video_file(path);
     if is_pdf {
         append_pdf_preview(&body, path);
+    } else if is_office {
+        append_office_preview(&body, path);
     } else if is_audio || is_video || is_gif {
         append_media_preview(&body, path, is_audio, is_gif);
     } else {
@@ -3158,6 +3161,97 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     });
     preview.add_controller(preview_keys);
     preview.present();
+}
+
+fn is_office_preview_extension(extension: &str) -> bool {
+    matches!(
+        extension,
+        "doc" | "docx" | "docm" | "dot" | "dotx" | "odt" | "ott" | "rtf"
+            | "ppt" | "pptx" | "pptm" | "pps" | "ppsx" | "potx" | "odp" | "otp"
+            | "xls" | "xlsx" | "xlsm" | "xlt" | "xltx" | "ods" | "ots"
+    )
+}
+
+fn convert_office_to_pdf(path: &Path) -> Result<PathBuf, String> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.to_string_lossy().hash(&mut hasher);
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let cache = std::env::temp_dir()
+        .join("loaf-gtk-office-preview")
+        .join(format!("{:016x}-{}", hasher.finish(), modified));
+    std::fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
+    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("document");
+    let output = cache.join(format!("{stem}.pdf"));
+    if output.is_file() {
+        return Ok(output);
+    }
+    let profile = cache.join("profile");
+    std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
+    let profile_uri = gtk::gio::File::for_path(&profile).uri();
+    let profile_arg = format!("-env:UserInstallation={profile_uri}");
+    let mut last_error = String::new();
+    for executable in ["soffice", "libreoffice"] {
+        let result = std::process::Command::new(executable)
+            .arg(profile_arg.as_str())
+            .args(["--headless", "--convert-to", "pdf", "--outdir"])
+            .arg(&cache)
+            .arg(path)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output();
+        match result {
+            Ok(result) if result.status.success() && output.is_file() => return Ok(output),
+            Ok(result) => {
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                let stdout = String::from_utf8_lossy(&result.stdout);
+                last_error = stderr.lines().last().or_else(|| stdout.lines().last())
+                    .unwrap_or("LibreOffice could not convert this document").to_string();
+            }
+            Err(error) => last_error = format!("{executable} is unavailable: {error}"),
+        }
+    }
+    Err(if last_error.is_empty() {
+        "Install LibreOffice to preview office documents".into()
+    } else {
+        format!("{last_error}. Install LibreOffice for office previews.")
+    })
+}
+
+fn append_office_preview(body: &gtk::Box, path: &Path) {
+    let status = gtk::Label::new(Some("Converting document for preview…"));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    body.append(&status);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = sender.send(convert_office_to_pdf(&path));
+    });
+    let body = body.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+        match receiver.try_recv() {
+            Ok(Ok(pdf)) => {
+                body.remove(&status);
+                append_pdf_preview(&body, &pdf);
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Office preview unavailable: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Document conversion stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bool) {
