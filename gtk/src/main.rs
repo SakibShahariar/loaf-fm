@@ -209,15 +209,34 @@ fn build_ui(app: &adw::Application) {
     sidebar.set_selection_mode(gtk::SelectionMode::None);
     sidebar.set_width_request(190);
 
-    let places = [
-        ("user-home-symbolic", "Home", home.clone()),
-        ("drive-harddisk-symbolic", "File System", PathBuf::from("/")),
-        ("folder-download-symbolic", "Downloads", home.join("Downloads")),
-        ("folder-documents-symbolic", "Documents", home.join("Documents")),
-        ("folder-pictures-symbolic", "Pictures", home.join("Pictures")),
-        ("folder-music-symbolic", "Music", home.join("Music")),
-        ("folder-videos-symbolic", "Videos", home.join("Videos")),
-    ];
+    // Use the same XDG user-directory and GTK bookmark sources as the Qt
+    // frontend instead of assuming English folder names under $HOME.
+    let mut places: Vec<(String, String, PathBuf)> = loaf_core::xdg::default_places()
+        .into_iter()
+        .filter_map(|place| {
+            let path = PathBuf::from(place.path);
+            path.is_dir().then_some((place.system_icon, place.name, path))
+        })
+        .collect();
+    places.insert(1, (
+        "drive-harddisk-symbolic".into(),
+        "File System".into(),
+        PathBuf::from("/"),
+    ));
+    for bookmark in loaf_core::xdg::bookmarks() {
+        if let Some(path) = bookmark.path().filter(|path| path.is_dir()) {
+            if !places.iter().any(|(_, _, existing)| existing == &path) {
+                places.push(("folder-symbolic".into(), bookmark.display_name(), path));
+            }
+        }
+    }
+    for path in loaf_core::xdg::starred() {
+        if path.is_dir() && !places.iter().any(|(_, _, existing)| existing == &path) {
+            let title = path.file_name().map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string_lossy().to_string());
+            places.push(("starred-symbolic".into(), title, path));
+        }
+    }
 
     for (icon, title, path) in places {
         if !path.is_dir() {
