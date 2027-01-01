@@ -518,8 +518,8 @@ fn build_ui(app: &adw::Application) {
                     .collect::<Vec<_>>();
                 (items, state.recursive_search_active)
             };
-            if searching {
-                status_label.set_text("Finish recursive search before batch renaming");
+            if searching || nav.borrow().current.to_string_lossy().starts_with("archive://") {
+                status_label.set_text("Batch rename is not available in search or archive views");
                 return;
             }
             if items.len() < 2 {
@@ -5345,6 +5345,10 @@ fn show_create_folder_dialog(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    if nav.borrow().current.to_string_lossy().starts_with("archive://") {
+        status.set_text("Creating folders inside archives is not supported yet");
+        return;
+    }
     let dialog = gtk::Dialog::with_buttons(
         Some("Create Folder"),
         Some(parent.upcast_ref()),
@@ -6217,6 +6221,10 @@ fn start_recursive_search(
 ) {
     if query.trim().is_empty() && !criteria.narrows() {
         status.set_text("Enter a search term or choose a search filter");
+        return;
+    }
+    if root_override.is_none() && nav.borrow().current.to_string_lossy().starts_with("archive://") {
+        status.set_text("Search inside archives is not supported yet");
         return;
     }
     let root = root_override.unwrap_or_else(|| nav.borrow().current.clone());
