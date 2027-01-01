@@ -4075,7 +4075,7 @@ fn render_office_document_page(content: &gtk::Box, pages: &[String], index: usiz
     page_label.set_text(&format!("Page {} of {}", index + 1, pages.len()));
 }
 
-fn append_office_document(body: &gtk::Box, pages: Vec<String>, truncated: bool) {
+fn append_office_document(body: &gtk::Box, pages: Vec<String>) {
     if pages.is_empty() {
         append_quick_look_fallback(body, Path::new("document"), "This document contains no readable pages");
         return;
@@ -4101,7 +4101,6 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>, truncated: bool) 
         .build();
     body.append(&toolbar);
     body.append(&scroll);
-    let _ = truncated;
     let pages = Rc::new(pages);
     let current = Rc::new(Cell::new(0usize));
     render_office_document_page(&content, &pages, 0, &page_label);
@@ -4300,7 +4299,7 @@ fn append_office_json(body: &gtk::Box, document: &serde_json::Value) {
             let pages = document["pages"].as_array().map(|values| {
                 values.iter().filter_map(|value| value.as_str().map(str::to_string)).collect()
             }).unwrap_or_default();
-            append_office_document(body, pages, truncated);
+            append_office_document(body, pages);
         }
         "sheet" => {
             let notebook = gtk::Notebook::new();
