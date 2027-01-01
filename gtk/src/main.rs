@@ -3857,7 +3857,9 @@ fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path, 
     }
 }
 
-fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_core::epub::Chapter, scale: f64) {
+fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_core::epub::Chapter, scale: f64, generation: Rc<Cell<u64>>) {
+    let request_id = generation.get().wrapping_add(1);
+    generation.set(request_id);
     heading.set_text(if chapter.title.is_empty() { "Untitled chapter" } else { &chapter.title });
     while let Some(child) = content.first_child() {
         content.remove(&child);
@@ -3874,6 +3876,9 @@ fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_c
     });
     let content = content.clone();
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        if generation.get() != request_id {
+            return gtk::glib::ControlFlow::Break;
+        }
         match receiver.try_recv() {
             Ok((html, path)) => {
                 content.remove(&status);
@@ -3978,6 +3983,7 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                 let chapters = Rc::new(book.chapters);
                 let text_scale = Rc::new(Cell::new(1.0f64));
                 let current_chapter = Rc::new(RefCell::new(chapters.first().cloned()));
+                let chapter_generation = Rc::new(Cell::new(0u64));
                 for (index, chapter) in chapters.iter().enumerate() {
                     let label = if chapter.title.is_empty() {
                         format!("Chapter {}", index + 1)
@@ -3996,13 +4002,14 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                     let chapter = chapter.clone();
                     let scale = text_scale.clone();
                     let current = current_chapter.clone();
+                    let generation = chapter_generation.clone();
                     button.connect_clicked(move |_| {
                         *current.borrow_mut() = Some(chapter.clone());
-                        append_epub_chapter(&content, &heading, chapter.clone(), scale.get());
+                        append_epub_chapter(&content, &heading, chapter.clone(), scale.get(), generation.clone());
                     });
                 }
                 if let Some(first) = chapters.first() {
-                    append_epub_chapter(&content, &chapter_heading, first.clone(), text_scale.get());
+                    append_epub_chapter(&content, &chapter_heading, first.clone(), text_scale.get(), chapter_generation.clone());
                 }
                 let update_scale_label = {
                     let label = zoom_label.clone();
@@ -4015,11 +4022,12 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                     let content = content.clone();
                     let heading = chapter_heading.clone();
                     let update = update_scale_label.clone();
+                    let generation = chapter_generation.clone();
                     zoom_out.connect_clicked(move |_| {
                         scale.set((scale.get() - 0.1).max(0.7));
                         update();
                         if let Some(chapter) = current.borrow().clone() {
-                            append_epub_chapter(&content, &heading, chapter, scale.get());
+                            append_epub_chapter(&content, &heading, chapter, scale.get(), generation.clone());
                         }
                     });
                 }
@@ -4029,11 +4037,12 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                     let content = content.clone();
                     let heading = chapter_heading.clone();
                     let update = update_scale_label.clone();
+                    let generation = chapter_generation.clone();
                     zoom_in.connect_clicked(move |_| {
                         scale.set((scale.get() + 0.1).min(2.5));
                         update();
                         if let Some(chapter) = current.borrow().clone() {
-                            append_epub_chapter(&content, &heading, chapter, scale.get());
+                            append_epub_chapter(&content, &heading, chapter, scale.get(), generation.clone());
                         }
                     });
                 }
@@ -4042,11 +4051,12 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                     let current = current_chapter.clone();
                     let content = content.clone();
                     let heading = chapter_heading.clone();
+                    let generation = chapter_generation.clone();
                     zoom_reset.connect_clicked(move |_| {
                         scale.set(1.0);
                         update_scale_label();
                         if let Some(chapter) = current.borrow().clone() {
-                            append_epub_chapter(&content, &heading, chapter, scale.get());
+                            append_epub_chapter(&content, &heading, chapter, scale.get(), generation.clone());
                         }
                     });
                 }
