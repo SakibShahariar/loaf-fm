@@ -3632,23 +3632,58 @@ fn escape_pango_text(value: &str) -> String {
 }
 
 fn decode_epub_entities(value: &str) -> String {
-    value.replace("&nbsp;", " ")
-        .replace("&mdash;", "—")
-        .replace("&ndash;", "–")
-        .replace("&hellip;", "…")
-        .replace("&ldquo;", "“")
-        .replace("&rdquo;", "”")
-        .replace("&lsquo;", "‘")
-        .replace("&rsquo;", "’")
-        .replace("&copy;", "©")
-        .replace("&reg;", "®")
-        .replace("&trade;", "™")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+    let mut output = String::with_capacity(value.len());
+    let mut cursor = 0usize;
+    while cursor < value.len() {
+        let rest = &value[cursor..];
+        if rest.starts_with("&#") {
+            if let Some(end) = rest.find(';') {
+                let number = &rest[2..end];
+                let decoded = if let Some(hex) = number.strip_prefix(['x', 'X']) {
+                    u32::from_str_radix(hex, 16).ok()
+                } else {
+                    number.parse::<u32>().ok()
+                };
+                if let Some(character) = decoded.and_then(char::from_u32) {
+                    output.push(character);
+                    cursor += end + 1;
+                    continue;
+                }
+            }
+        }
+        if rest.starts_with('&') {
+            if let Some(end) = rest.find(';').filter(|end| *end <= 16) {
+                let decoded = match &rest[1..end] {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" | "#39" => Some('\''),
+                    "nbsp" => Some(' '),
+                    "mdash" => Some('—'),
+                    "ndash" => Some('–'),
+                    "hellip" => Some('…'),
+                    "ldquo" => Some('“'),
+                    "rdquo" => Some('”'),
+                    "lsquo" => Some('‘'),
+                    "rsquo" => Some('’'),
+                    "copy" => Some('©'),
+                    "reg" => Some('®'),
+                    "trade" => Some('™'),
+                    _ => None,
+                };
+                if let Some(character) = decoded {
+                    output.push(character);
+                    cursor += end + 1;
+                    continue;
+                }
+            }
+        }
+        let character = rest.chars().next().expect("cursor is before end");
+        output.push(character);
+        cursor += character.len_utf8();
+    }
+    output
 }
 
 fn epub_html_to_pango(html: &str) -> String {
@@ -12053,6 +12088,7 @@ mod tests {
         assert!(markup.contains("<tt>let x = 1;</tt>"));
         assert!(markup.contains("[ Cover art ]"));
         assert!(!markup.contains("cover.jpg"));
+        assert!(epub_html_to_pango("<p>&#8217; &#x2014; &amp;</p>").contains("’ — &amp;"));
     }
 
     #[test]
