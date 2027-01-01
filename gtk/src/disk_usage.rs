@@ -106,12 +106,7 @@ impl DiskUsageTree {
         }
         let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
         if let Some((_, fs_type)) = mount_info(&root) {
-            let virtual_fs = loaf_core::trash::is_virtual_fs(&fs_type)
-                && fs_type != "tmpfs" && fs_type != "overlay";
-            let remote_fs = matches!(fs_type.as_str(),
-                "nfs" | "nfs4" | "cifs" | "smb3" | "sshfs" | "davfs" | "9p" | "ceph" | "glusterfs"
-            );
-            if virtual_fs || remote_fs || fs_type.starts_with("fuse") {
+            if !supports_disk_usage_filesystem(&fs_type) {
                 return Err(format!("Disk usage analysis is not supported on the {fs_type} filesystem."));
             }
         }
@@ -343,6 +338,15 @@ impl DiskUsageTree {
     }
 }
 
+fn supports_disk_usage_filesystem(fs_type: &str) -> bool {
+    let virtual_fs = loaf_core::trash::is_virtual_fs(fs_type)
+        && fs_type != "tmpfs" && fs_type != "overlay";
+    let remote_fs = matches!(fs_type,
+        "nfs" | "nfs4" | "cifs" | "smb3" | "sshfs" | "davfs" | "9p" | "ceph" | "glusterfs"
+    );
+    !(virtual_fs || remote_fs || fs_type.starts_with("fuse"))
+}
+
 fn parse_mount_table(contents: &str) -> Vec<(PathBuf, String)> {
     contents.lines().filter_map(|line| {
         let mut fields = line.split_whitespace();
@@ -468,6 +472,16 @@ mod tests {
             fs::write(dir.join("payload"), vec![0u8; 4096]).unwrap();
         }
         assert!(DiskUsageTree::scan_cancellable(&tmp.0, &|| true).unwrap().is_none());
+    }
+
+    #[test]
+    fn filesystem_support_policy_allows_local_storage_and_rejects_virtual_remote_mounts() {
+        for fs_type in ["ext4", "btrfs", "xfs", "tmpfs", "overlay"] {
+            assert!(supports_disk_usage_filesystem(fs_type), "{fs_type}");
+        }
+        for fs_type in ["proc", "sysfs", "devtmpfs", "nfs", "nfs4", "cifs", "smb3", "sshfs", "fuse.sshfs", "davfs", "9p"] {
+            assert!(!supports_disk_usage_filesystem(fs_type), "{fs_type}");
+        }
     }
 
     #[test]
