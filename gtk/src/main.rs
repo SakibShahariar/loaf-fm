@@ -3226,6 +3226,10 @@ fn render_files(
         extract_folder_button.add_css_class("flat");
         extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(&target));
         menu.append(&extract_folder_button);
+        let create_archive_button = gtk::Button::with_label("Create Archive…");
+        create_archive_button.add_css_class("flat");
+        create_archive_button.set_visible(!nav.borrow().trash_mode);
+        menu.append(&create_archive_button);
         let rename_button = gtk::Button::with_label("Rename…");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
@@ -3336,6 +3340,30 @@ fn render_files(
                 extract_list_folder.upgrade(),
             ) {
                 extract_archive(&window, &extract_target_folder, true, &nav, &list, &extract_location_folder, &extract_status_folder);
+            }
+        });
+
+        let create_archive_target = target.clone();
+        let create_archive_nav = nav_weak.clone();
+        let create_archive_list = list_weak.clone();
+        let create_archive_window = window_weak.clone();
+        let create_archive_location = location_ref.clone();
+        let create_archive_status = status_ref.clone();
+        create_archive_button.connect_clicked(move |_| {
+            if let (Some(window), Some(nav), Some(list)) = (
+                create_archive_window.as_ref().and_then(|weak| weak.upgrade()),
+                create_archive_nav.upgrade(),
+                create_archive_list.upgrade(),
+            ) {
+                let items = {
+                    let state = nav.borrow();
+                    if state.view.selected_paths().contains(&create_archive_target) {
+                        state.view.selected_paths().iter().cloned().collect::<Vec<_>>()
+                    } else {
+                        vec![create_archive_target.clone()]
+                    }
+                };
+                show_create_archive_dialog(&window, &items, &nav, &list, &create_archive_location, &create_archive_status);
             }
         });
 
@@ -3642,13 +3670,15 @@ fn attach_grid_actions(
     extract_here_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let extract_folder_button = gtk::Button::with_label("Extract to Folder");
     extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
+    let create_archive_button = gtk::Button::with_label("Create Archive…");
+    create_archive_button.set_visible(!nav.borrow().trash_mode);
     let rename_button = gtk::Button::with_label("Rename…");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &open_with_button, &extract_here_button, &extract_folder_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -3747,6 +3777,30 @@ fn attach_grid_actions(
             extract_list_folder.upgrade(),
         ) {
             extract_archive(&window, &extract_target_folder, true, &nav, &list, &extract_location_folder, &extract_status_folder);
+        }
+    });
+
+    let create_archive_target = target.to_path_buf();
+    let create_archive_nav = nav_weak.clone();
+    let create_archive_list = list_weak.clone();
+    let create_archive_window = window_weak.clone();
+    let create_archive_location = location_ref.clone();
+    let create_archive_status = status_ref.clone();
+    create_archive_button.connect_clicked(move |_| {
+        if let (Some(window), Some(nav), Some(list)) = (
+            create_archive_window.as_ref().and_then(|weak| weak.upgrade()),
+            create_archive_nav.upgrade(),
+            create_archive_list.upgrade(),
+        ) {
+            let items = {
+                let state = nav.borrow();
+                if state.view.selected_paths().contains(&create_archive_target) {
+                    state.view.selected_paths().iter().cloned().collect::<Vec<_>>()
+                } else {
+                    vec![create_archive_target.clone()]
+                }
+            };
+            show_create_archive_dialog(&window, &items, &nav, &list, &create_archive_location, &create_archive_status);
         }
     });
 
