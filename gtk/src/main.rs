@@ -8650,6 +8650,7 @@ fn transfer_between_panes(
     }
 
     let total = transfers.len();
+    let icon_transfers = transfers.clone();
     let monitor = GtkTransferMonitor::new();
     let worker_monitor = monitor.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -8802,6 +8803,13 @@ fn transfer_between_panes(
                 gtk::glib::ControlFlow::Continue
             }
             Ok((outcome, _bytes, _count, completed, failed, skipped, first_error)) => {
+                if is_move {
+                    for (source, destination) in &icon_transfers {
+                        if !source.exists() && destination.exists() {
+                            let _ = move_custom_icon_mapping(source, destination);
+                        }
+                    }
+                }
                 // A failed or cancelled operation can still leave recoverable
                 // filesystem changes (for example, cleanup itself may fail).
                 // Refresh both affected panes after every completed attempt,
