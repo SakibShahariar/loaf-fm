@@ -4214,6 +4214,7 @@ fn epub_html_to_pango(html: &str) -> String {
                 out.push_str(if linked_anchor { "</a>" } else { "</u>" });
                 linked_anchor = false;
             } else if let Some(href) = epub_html_attribute(raw, "href") {
+                let href = decode_epub_entities(&href);
                 if href.starts_with("https://") || href.starts_with("http://") || href.starts_with("mailto:") {
                     out.push_str(&format!("<a href=\"{}\">", escape_pango_attribute(&href)));
                     linked_anchor = true;
