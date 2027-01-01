@@ -4550,3 +4550,36 @@ fn format_size(bytes: u64) -> String {
         format!("{value:.1} {}", UNITS[unit])
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_search_size_units_and_fractional_values() {
+        assert_eq!(parse_search_size("1024"), Some(1024));
+        assert_eq!(parse_search_size("1.5 MB"), Some(1_572_864));
+        assert_eq!(parse_search_size("2GiB"), Some(2 * 1024u64.pow(3)));
+        assert_eq!(parse_search_size("1PB"), Some(1024u64.pow(5)));
+        assert_eq!(parse_search_size("-1"), None);
+        assert_eq!(parse_search_size("nonsense"), None);
+    }
+
+    #[test]
+    fn parses_and_validates_iso_search_dates() {
+        assert_eq!(parse_search_date("1970-01-01"), Some(0));
+        assert_eq!(parse_search_date("1970-01-02"), Some(86_400));
+        assert!(parse_search_date("2024-02-29").is_some());
+        assert!(parse_search_date("2023-02-29").is_none());
+        assert!(parse_search_date("2024-13-01").is_none());
+        assert!(parse_search_date("2024-04-31").is_none());
+    }
+
+    #[test]
+    fn recursive_search_paths_remain_absolute() {
+        let root = Path::new("/home/test");
+        assert_eq!(entry_path(root, "/tmp/result.txt"), PathBuf::from("/tmp/result.txt"));
+        assert_eq!(entry_path(root, "child.txt"), PathBuf::from("/home/test/child.txt"));
+    }
+}
