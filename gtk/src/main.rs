@@ -4127,10 +4127,23 @@ fn decode_epub_entities(value: &str) -> String {
     output
 }
 
+fn escape_pango_attribute(value: &str) -> String {
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+        .replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+fn open_safe_external_link(uri: &str) -> bool {
+    if !(uri.starts_with("https://") || uri.starts_with("http://") || uri.starts_with("mailto:")) {
+        return false;
+    }
+    gtk::gio::AppInfo::launch_default_for_uri(uri, None::<&gtk::gio::AppLaunchContext>).is_ok()
+}
+
 fn epub_html_to_pango(html: &str) -> String {
     let mut out = String::with_capacity(html.len() + 64);
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
+    let mut linked_anchor = false;
     while cursor < html.len() {
         let Some(relative) = html[cursor..].find('<') else {
             out.push_str(&escape_pango_text(&decode_epub_entities(&html[cursor..])));
@@ -4146,6 +4159,25 @@ fn epub_html_to_pango(html: &str) -> String {
         let raw = html[start + 1..end - 1].trim();
         let closing = raw.starts_with('/');
         let tag = raw.trim_start_matches('/').split(|ch: char| ch.is_whitespace() || ch == '/' ).next().unwrap_or("").to_ascii_lowercase();
+        if tag == "a" {
+            if closing {
+                out.push_str(if linked_anchor { "</a>" } else { "</u>" });
+                linked_anchor = false;
+            } else if let Some(href) = epub_html_attribute(raw, "href") {
+                if href.starts_with("https://") || href.starts_with("http://") || href.starts_with("mailto:") {
+                    out.push_str(&format!("<a href=\"{}\">", escape_pango_attribute(&href)));
+                    linked_anchor = true;
+                } else {
+                    out.push_str("<u>");
+                    linked_anchor = false;
+                }
+            } else {
+                out.push_str("<u>");
+                linked_anchor = false;
+            }
+            cursor = end;
+            continue;
+        }
         let replacement = match (tag.as_str(), closing) {
             ("br" | "hr", _) => "\n",
             ("p" | "div" | "section" | "article" | "blockquote", true) => "\n\n",
@@ -4171,8 +4203,6 @@ fn epub_html_to_pango(html: &str) -> String {
             ("li", false) => "• ",
             ("li", true) => "\n",
             ("ul" | "ol", true) => "\n",
-            ("a", false) => "<u>",
-            ("a", true) => "</u>",
             ("img", _) => {
                 let alt = epub_html_attribute(raw, "alt").unwrap_or_else(|| "Image".into());
                 out.push_str(&format!(" [ {} ] ", escape_pango_text(&alt)));
@@ -4248,6 +4278,7 @@ fn epub_rich_label(markup: &str, scale: f64) -> gtk::Label {
     label.set_selectable(true);
     label.set_hexpand(true);
     label.add_css_class("epub-reader-text");
+    label.connect_activate_link(|_, uri| open_safe_external_link(uri));
     let css = gtk::CssProvider::new();
     css.load_from_data(&format!("label.epub-reader-text {{ font-size: {:.2}pt; }}", 12.0 * scale));
     label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -4671,6 +4702,7 @@ fn office_page_label(html: &str, scale: f64) -> gtk::Label {
     label.set_wrap(true);
     label.set_selectable(true);
     label.set_hexpand(true);
+    label.connect_activate_link(|_, uri| open_safe_external_link(uri));
     let css = gtk::CssProvider::new();
     css.load_from_data(&format!("label {{ font-size: {:.2}pt; }}", 12.0 * scale));
     label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -13233,6 +13265,16 @@ mod tests {
         for extension in ["pdf", "epub", "mp3", "rs", "unknown"] {
             assert!(!is_office_preview_extension(extension), "unexpected {extension}");
         }
+    }
+
+    #[test]
+    fn epub_external_links_are_preserved_but_unsafe_schemes_are_not_activated() {
+        let external = epub_html_to_pango("<p><a href=\"https://example.com/read?a=1&amp;b=2\">Read more</a></p>");
+        assert!(external.contains("<a href=\"https://example.com/read?a=1&amp;b=2\">"));
+        assert!(external.contains("</a>"));
+        let javascript = epub_html_to_pango("<a href=\"javascript:alert(1)\">unsafe</a>");
+        assert!(!javascript.contains("javascript:"));
+        assert!(javascript.contains("<u>unsafe</u>"));
     }
 
     #[test]
