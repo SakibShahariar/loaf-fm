@@ -6,7 +6,7 @@ boundaries are established.
 
 ## Build
 
-GTK 4.10 or newer is required for the inline media widgets. Poppler (`pdfinfo` and `pdftoppm`) enables PDF previews; LibreOffice (`soffice`) is optional and enables office-document previews.
+GTK 4.10 or newer is required for the inline media widgets. Poppler (`pdfinfo` and `pdftoppm`) enables PDF previews. The shared Loaf Office reader handles DOCX/ODT/RTF, XLSX/ODS and PPTX/ODP directly; LibreOffice (`soffice`) is optional for older binary Office formats and PDF fallback.
 
 On Fedora:
 
