@@ -3787,6 +3787,10 @@ fn start_recursive_search(
     status: &gtk::Label,
 ) {
     let root = nav.borrow().current.clone();
+    // The recursive engine already applies the query, including content
+    // matches whose filenames do not contain it. Do not apply the local
+    // filename-only filter a second time to those results.
+    nav.borrow_mut().view.set_filter("");
     let request_id = NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let generation = nav.borrow().scan_generation.clone();
     generation.store(request_id, std::sync::atomic::Ordering::Relaxed);
