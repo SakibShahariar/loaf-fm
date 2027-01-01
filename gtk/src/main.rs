@@ -162,12 +162,18 @@ fn build_ui(app: &adw::Application) {
     sort_direction.set_active(true);
     sort_direction.set_tooltip_text(Some("Change sort direction"));
 
+    let bookmark_current = gtk::Button::with_label("Bookmark Folder");
+    bookmark_current.set_tooltip_text(Some("Add the current folder to the sidebar"));
+    let star_current = gtk::Button::with_label("Star Folder");
+    star_current.set_tooltip_text(Some("Add the current folder to Starred"));
     let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     toolbar.set_margin_start(12);
     toolbar.set_margin_end(12);
     toolbar.set_margin_top(8);
     toolbar.set_margin_bottom(8);
     toolbar.append(&search);
+    toolbar.append(&bookmark_current);
+    toolbar.append(&star_current);
     let recursive_search_button = gtk::Button::with_label("Search Subfolders");
     recursive_search_button.set_tooltip_text(Some("Search this folder and its subfolders"));
     toolbar.append(&recursive_search_button);
@@ -240,33 +246,9 @@ fn build_ui(app: &adw::Application) {
     }
 
     for (icon, title, path) in places {
-        if !path.is_dir() {
-            continue;
+        if path.is_dir() {
+            append_sidebar_place(&sidebar, &location, &icon, &title, &path);
         }
-        let row = gtk::ListBoxRow::new();
-        let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        item.set_margin_top(7);
-        item.set_margin_bottom(7);
-        item.set_margin_start(10);
-        item.set_margin_end(10);
-        item.append(&gtk::Image::from_icon_name(&icon));
-        let place_label = gtk::Label::new(Some(&title));
-        place_label.set_xalign(0.0);
-        place_label.set_hexpand(true);
-        item.append(&place_label);
-        let button = gtk::Button::new();
-        button.set_hexpand(true);
-        button.set_halign(gtk::Align::Fill);
-        button.set_child(Some(&item));
-        button.add_css_class("flat");
-        row.set_child(Some(&button));
-        sidebar.append(&row);
-
-        let location_entry = location.clone();
-        button.connect_clicked(move |_| {
-            location_entry.set_text(&path.to_string_lossy());
-            location_entry.emit_activate();
-        });
     }
 
     let files_scroll = gtk::ScrolledWindow::builder()
@@ -397,6 +379,61 @@ fn build_ui(app: &adw::Application) {
     }
 
     let status = gtk::Label::new(None);
+    {
+        let nav = navigation.clone();
+        let side = sidebar.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        bookmark_current.connect_clicked(move |_| {
+            let path = nav.borrow().current.clone();
+            match loaf_core::xdg::add_bookmark(&path) {
+                Ok(()) => {
+                    let already = (0..side.observe_children().n_items()).any(|i| {
+                        side.row_at_index(i as i32)
+                            .and_then(|row| row.tooltip_text())
+                            .is_some_and(|value| value == path.to_string_lossy())
+                    });
+                    if !already {
+                        let title = path.file_name().map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.to_string_lossy().to_string());
+                        append_sidebar_place(&side, &entry, "folder-symbolic", &title, &path);
+                    }
+                    status_label.set_text("Folder bookmarked");
+                }
+                Err(error) => status_label.set_text(&format!("Could not bookmark folder: {error}")),
+            }
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let side = sidebar.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        star_current.connect_clicked(move |_| {
+            let path = nav.borrow().current.clone();
+            let starred = loaf_core::xdg::starred().iter().any(|item| item == &path);
+            match loaf_core::xdg::set_starred(&path, !starred) {
+                Ok(()) => {
+                    if !starred {
+                        let already = (0..side.observe_children().n_items()).any(|i| {
+                            side.row_at_index(i as i32)
+                                .and_then(|row| row.tooltip_text())
+                                .is_some_and(|value| value == path.to_string_lossy())
+                        });
+                        if !already {
+                            let title = path.file_name().map(|name| name.to_string_lossy().to_string())
+                                .unwrap_or_else(|| path.to_string_lossy().to_string());
+                            append_sidebar_place(&side, &entry, "starred-symbolic", &title, &path);
+                        }
+                        status_label.set_text("Folder added to Starred");
+                    } else {
+                        status_label.set_text("Folder removed from Starred");
+                    }
+                }
+                Err(error) => status_label.set_text(&format!("Could not update Starred: {error}")),
+            }
+        });
+    }
     {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -3863,6 +3900,40 @@ fn start_recursive_search(
                 }
             }
         }
+    });
+}
+
+fn append_sidebar_place(
+    sidebar: &gtk::ListBox,
+    location: &gtk::Entry,
+    icon: &str,
+    title: &str,
+    path: &Path,
+) {
+    let row = gtk::ListBoxRow::new();
+    row.set_tooltip_text(Some(&path.to_string_lossy()));
+    let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    item.set_margin_top(7);
+    item.set_margin_bottom(7);
+    item.set_margin_start(10);
+    item.set_margin_end(10);
+    item.append(&gtk::Image::from_icon_name(icon));
+    let place_label = gtk::Label::new(Some(title));
+    place_label.set_xalign(0.0);
+    place_label.set_hexpand(true);
+    item.append(&place_label);
+    let button = gtk::Button::new();
+    button.set_hexpand(true);
+    button.set_halign(gtk::Align::Fill);
+    button.set_child(Some(&item));
+    button.add_css_class("flat");
+    row.set_child(Some(&button));
+    sidebar.append(&row);
+    let location = location.clone();
+    let path = path.to_path_buf();
+    button.connect_clicked(move |_| {
+        location.set_text(&path.to_string_lossy());
+        location.emit_activate();
     });
 }
 
