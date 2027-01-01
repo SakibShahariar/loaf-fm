@@ -32,7 +32,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 
 | Qt area | GTK status | Remaining parity work |
 |---|---|---|
-| `qml/QuickLook.qml`, `src/info.rs` | Partial | Raster/text preview and a paged PDF viewer now exist (Poppler `pdfinfo`/`pdftoppm`, asynchronous page rendering, cached page images, Previous/Next navigation, and scrollable page fit). Still implement inline audio/video/GIF playback, office/EPUB previews, syntax highlighting, Markdown rendering, zoom/pan, resize/move, links, and multiple preview windows; PDF controls and visual behavior still need Qt comparison. |
+| `qml/QuickLook.qml`, `src/info.rs` | Partial | Raster/text preview, a paged PDF viewer, and inline media playback now exist. PDF uses Poppler `pdfinfo`/`pdftoppm`, asynchronous page rendering, cached page images, Previous/Next navigation, and scrollable page fit. GTK `MediaFile`/`Video` plus `MediaControls` handle audio, video, and looping GIFs (codec/plugin availability remains system-dependent). Still implement office/EPUB previews, syntax highlighting, Markdown rendering, zoom/pan, resize/move, links, and multiple preview windows; all media controls and visual behavior still need Qt comparison. |
 | `qml/editor/*`, `src/editor.rs` | Not started | Text editor, Markdown, image editing/annotation/crop, PDF editing, office editing, EPUB reader, font viewer, media player/editor, tabs, save/recovery, and unsaved-change handling. |
 | `src/markdown.rs`, `src/pdf*.rs`, `src/office/*`, `src/video.rs`, `src/epub.rs` | Not started | Reuse the existing Rust engines through the shared core and provide matching GTK presentation and interaction. |
 
