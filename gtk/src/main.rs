@@ -4272,7 +4272,7 @@ fn attach_grid_actions(
     extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let create_archive_button = gtk::Button::with_label("Create Archive…");
     create_archive_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
-    let already_starred = loaf_core::xdg::starred().contains(path);
+    let already_starred = loaf_core::xdg::starred().iter().any(|starred| starred == path);
     let star_button = gtk::Button::with_label(if already_starred { "Remove from Starred" } else { "Add to Starred" });
     star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let rename_button = gtk::Button::with_label("Rename…");
