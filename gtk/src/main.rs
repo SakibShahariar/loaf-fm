@@ -4488,7 +4488,7 @@ fn render_files(
     for entry in items {
         let path = PathBuf::from(&entry.path);
         let custom_icon = custom_icons.get(&entry.path).cloned()
-            .filter(|icon| icon.starts_with("theme:") || Path::new(icon).is_file());
+            .filter(|icon| icon.starts_with("theme:") || icon.starts_with("glyph|") || Path::new(icon).is_file());
         let is_dir = entry.is_dir;
         let type_icon = file_type_icon_key(&path, is_dir).and_then(|key| type_icons.get(&key).cloned());
         let name = entry.name.clone();
@@ -4509,18 +4509,27 @@ fn render_files(
         line.set_margin_start(12);
         line.set_margin_end(12);
 
-        let image = if let Some(icon) = custom_icon.as_ref() {
-            if let Some(name) = icon.strip_prefix("theme:") {
-                gtk::Image::from_icon_name(name)
+        let image: gtk::Widget = if let Some(icon) = custom_icon.as_ref() {
+            if icon.starts_with("glyph|") {
+                phosphor_icon_label(icon, (24.0 * zoom.max(0.85)).round() as i32)
+                    .map(|label| label.upcast())
+                    .unwrap_or_else(|| gtk::Image::from_icon_name(entry.system_icon).upcast())
+            } else if let Some(name) = icon.strip_prefix("theme:") {
+                let image = gtk::Image::from_icon_name(name);
+                image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
+                image.upcast()
             } else {
-                gtk::Image::from_file(icon)
+                gtk::Image::from_file(icon).upcast()
             }
         } else if let Some(icon) = type_icon.as_deref() {
-            gtk::Image::from_icon_name(icon)
+            let image = gtk::Image::from_icon_name(icon);
+            image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
+            image.upcast()
         } else {
-            gtk::Image::from_icon_name(entry.system_icon)
+            let image = gtk::Image::from_icon_name(entry.system_icon);
+            image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
+            image.upcast()
         };
-        image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
         let label = gtk::Label::new(Some(&name));
         label.set_xalign(0.0);
         label.set_hexpand(true);
@@ -4989,7 +4998,11 @@ fn render_files(
                 && entry.size <= MAX_IMAGE_PREVIEW_BYTES
                 && is_previewable_image(&entry.name);
             let icon_widget: gtk::Widget = if let Some(icon) = custom_icon.as_ref() {
-                if let Some(name) = icon.strip_prefix("theme:") {
+                if icon.starts_with("glyph|") {
+                    phosphor_icon_label(icon, (56.0 * zoom).round() as i32)
+                        .map(|label| label.upcast())
+                        .unwrap_or_else(|| gtk::Image::from_icon_name(entry.system_icon).upcast())
+                } else if let Some(name) = icon.strip_prefix("theme:") {
                     let image = gtk::Image::from_icon_name(name);
                     image.set_pixel_size((56.0 * zoom).round() as i32);
                     image.set_halign(gtk::Align::Center);
@@ -6306,6 +6319,53 @@ fn set_theme_icon_for_path(item: &Path, icon_name: &str) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
     loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())?;
     if let Some(previous) = previous.filter(|value| !value.starts_with("theme:")) {
+        let _ = std::fs::remove_file(previous);
+    }
+    Ok(())
+}
+
+fn parse_phosphor_icon_spec(spec: &str) -> Option<(char, String, String)> {
+    let mut parts = spec.splitn(4, '|');
+    if parts.next()? != "glyph" { return None; }
+    let weight = parts.next()?;
+    let color = parts.next()?;
+    let name = parts.next()?;
+    let font = phosphor::font_family(weight)?;
+    if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
+        return None;
+    }
+    Some((phosphor::codepoint(name)?, font.to_string(), color.to_string()))
+}
+
+fn phosphor_icon_label(spec: &str, pixels: i32) -> Option<gtk::Label> {
+    let (glyph, family, color) = parse_phosphor_icon_spec(spec)?;
+    let label = gtk::Label::new(None);
+    label.set_markup(&format!(
+        "<span font_family=\"{family}\" foreground=\"{color}\" size=\"{}\">{glyph}</span>",
+        pixels.max(8) * gtk::pango::SCALE
+    ));
+    label.set_halign(gtk::Align::Center);
+    label.set_valign(gtk::Align::Center);
+    label.set_tooltip_text(Some("Custom Phosphor glyph"));
+    Some(label)
+}
+
+fn set_phosphor_icon_for_path(item: &Path, name: &str, weight: &str, color: &str) -> Result<(), String> {
+    if !item.exists() { return Err("The selected item no longer exists.".into()); }
+    if phosphor::codepoint(name).is_none() || phosphor::font_family(weight).is_none() {
+        return Err("Choose a valid Phosphor glyph and weight.".into());
+    }
+    if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err("Use a six-digit hexadecimal color such as #5e5ce6.".into());
+    }
+    let mut icons = load_custom_icon_map();
+    let key = item.to_string_lossy().into_owned();
+    let previous = icons.insert(key, format!("glyph|{weight}|{color}|{name}"));
+    let map_path = custom_icon_map_path();
+    if let Some(parent) = map_path.parent() { std::fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
+    let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
+    loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())?;
+    if let Some(previous) = previous.filter(|value| !value.starts_with("theme:") && !value.starts_with("glyph|")) {
         let _ = std::fs::remove_file(previous);
     }
     Ok(())
