@@ -3086,7 +3086,11 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     body.set_margin_end(18);
     body.set_vexpand(true);
 
-    let image_file = is_previewable_image(name);
+    let is_pdf = listing::extension(name) == "pdf";
+    if is_pdf {
+        append_pdf_preview(&body, path);
+    } else {
+        let image_file = is_previewable_image(name);
     if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_IMAGE_PREVIEW_BYTES) {
         let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
         picture.set_can_shrink(true);
@@ -3131,6 +3135,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         }
     }
 
+    }
     root.append(&body);
     preview.set_child(Some(&root));
     let preview_keys = gtk::EventControllerKey::new();
@@ -3147,6 +3152,169 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     });
     preview.add_controller(preview_keys);
     preview.present();
+}
+
+fn pdf_cache_path(path: &Path, page: u32) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.to_string_lossy().hash(&mut hasher);
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir()
+        .join("loaf-gtk-pdf-preview")
+        .join(format!("{:016x}-{}", hasher.finish(), modified))
+        .join(format!("page-{page}.png"))
+}
+
+fn render_pdf_page(path: &Path, page: u32) -> Result<(PathBuf, u32), String> {
+    let output = pdf_cache_path(path, page);
+    if output.is_file() {
+        let count = pdf_page_count(path).unwrap_or(page);
+        return Ok((output, count));
+    }
+    let parent = output.parent().ok_or("Invalid PDF preview cache path")?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let count = pdf_page_count(path).unwrap_or(page);
+    if count > 0 && page > count {
+        return Err(format!("Page {page} is outside this document's {count} pages"));
+    }
+    let prefix = output.with_extension("");
+    let result = std::process::Command::new("pdftoppm")
+        .args([
+            "-png", "-singlefile", "-cropbox", "-f", &page.to_string(),
+            "-l", &page.to_string(), "-scale-to-x", "1400", "-scale-to-y", "-1",
+        ])
+        .arg(path)
+        .arg(&prefix)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|error| format!("Could not start pdftoppm: {error}. Install poppler-utils."))?;
+    if !result.status.success() || !output.is_file() {
+        let detail = String::from_utf8_lossy(&result.stderr);
+        return Err(detail.lines().last().unwrap_or("PDF page rendering failed").to_string());
+    }
+    Ok((output, count))
+}
+
+fn pdf_page_count(path: &Path) -> Option<u32> {
+    let output = std::process::Command::new("pdfinfo").arg(path).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix("Pages:"))
+        .and_then(|value| value.trim().parse().ok())
+}
+
+fn request_pdf_page(
+    path: PathBuf,
+    page: u32,
+    picture: gtk::Picture,
+    page_label: gtk::Label,
+    status: gtk::Label,
+    page_count: Rc<Cell<u32>>,
+    previous: gtk::Button,
+    next: gtk::Button,
+) {
+    status.set_text(&format!("Rendering page {page}…"));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(render_pdf_page(&path, page));
+    });
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        match receiver.try_recv() {
+            Ok(Ok((rendered, count))) => {
+                picture.set_file(Some(&gtk::gio::File::for_path(rendered)));
+                page_count.set(count.max(page));
+                page_label.set_text(&format!("Page {page} of {}", page_count.get()));
+                previous.set_sensitive(page > 1);
+                next.set_sensitive(page < page_count.get());
+                status.set_text("");
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("PDF preview unavailable: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("PDF page rendering stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn append_pdf_preview(body: &gtk::Box, path: &Path) {
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_halign(gtk::Align::Center);
+    let previous = gtk::Button::with_label("Previous");
+    previous.set_sensitive(false);
+    let page_label = gtk::Label::new(Some("Loading document…"));
+    page_label.add_css_class("numeric");
+    let next = gtk::Button::with_label("Next");
+    next.set_sensitive(false);
+    toolbar.append(&previous);
+    toolbar.append(&page_label);
+    toolbar.append(&next);
+
+    let status = gtk::Label::new(Some("Preparing PDF preview…"));
+    status.add_css_class("dim-label");
+    let picture = gtk::Picture::new();
+    picture.set_can_shrink(true);
+    picture.set_keep_aspect_ratio(true);
+    picture.set_hexpand(true);
+    picture.set_vexpand(true);
+    picture.set_halign(gtk::Align::Center);
+    picture.set_valign(gtk::Align::Start);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&picture)
+        .build();
+    body.append(&toolbar);
+    body.append(&status);
+    body.append(&scroll);
+
+    let current_page = Rc::new(Cell::new(1u32));
+    let page_count = Rc::new(Cell::new(0u32));
+    {
+        let path = path.to_path_buf();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous = previous.clone();
+        let next = next.clone();
+        let current = current_page.clone();
+        previous.connect_clicked(move |_| {
+            let page = current.get().saturating_sub(1).max(1);
+            current.set(page);
+            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous.clone(), next.clone());
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous = previous.clone();
+        let next = next.clone();
+        let current = current_page.clone();
+        next.connect_clicked(move |_| {
+            let page = (current.get() + 1).min(count.get().max(1));
+            current.set(page);
+            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous.clone(), next.clone());
+        });
+    }
+    request_pdf_page(path.to_path_buf(), 1, picture, page_label, status, page_count, previous, next);
 }
 
 fn append_quick_look_fallback(body: &gtk::Box, path: &Path, message: &str) {
