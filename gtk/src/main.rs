@@ -3639,7 +3639,7 @@ fn decode_epub_entities(value: &str) -> String {
         if rest.starts_with("&#") {
             if let Some(end) = rest.find(';') {
                 let number = &rest[2..end];
-                let decoded = if let Some(hex) = number.strip_prefix(['x', 'X']) {
+                let decoded = if let Some(hex) = number.strip_prefix('x').or_else(|| number.strip_prefix('X')) {
                     u32::from_str_radix(hex, 16).ok()
                 } else {
                     number.parse::<u32>().ok()
