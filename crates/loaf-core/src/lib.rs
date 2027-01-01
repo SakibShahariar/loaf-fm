@@ -23,6 +23,15 @@ pub mod util;
 #[path = "../../../src/search.rs"]
 pub mod search;
 
+#[path = "../../../src/zipfile.rs"]
+pub mod zipfile;
+
+#[path = "../../../src/archive.rs"]
+pub mod archive;
+
+#[path = "../../../src/archive_ops.rs"]
+pub mod archive_ops;
+
 #[path = "../../../src/xdg.rs"]
 pub mod xdg;
 
