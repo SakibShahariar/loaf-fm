@@ -6450,6 +6450,22 @@ fn show_properties_dialog(
             }
         });
     }
+    let rename_button = gtk::Button::with_label("Rename…");
+    rename_button.set_visible(!path.to_string_lossy().starts_with("archive://") && (is_file || is_dir));
+    overview_page.append(&rename_button);
+    {
+        let path = path.to_path_buf();
+        let parent = parent.clone();
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        let properties_dialog = dialog.clone();
+        rename_button.connect_clicked(move |_| {
+            properties_dialog.close();
+            show_rename_dialog(&parent, &path, &nav, &list, &location, &status);
+        });
+    }
     let details = gtk::Label::new(Some("Reading file information…"));
     details.set_xalign(0.0);
     details.set_selectable(true);
