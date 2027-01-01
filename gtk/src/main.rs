@@ -4131,7 +4131,7 @@ fn convert_office_to_pdf(path: &Path) -> Result<PathBuf, String> {
     })
 }
 
-fn office_page_label(html: &str) -> gtk::Label {
+fn office_page_label(html: &str, scale: f64) -> gtk::Label {
     let label = gtk::Label::new(None);
     label.set_markup(&epub_html_to_pango(html));
     label.set_xalign(0.0);
@@ -4139,15 +4139,18 @@ fn office_page_label(html: &str) -> gtk::Label {
     label.set_wrap(true);
     label.set_selectable(true);
     label.set_hexpand(true);
+    let css = gtk::CssProvider::new();
+    css.load_from_data(&format!("label {{ font-size: {:.2}pt; }}", 12.0 * scale));
+    label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     label
 }
 
-fn render_office_document_page(content: &gtk::Box, pages: &[String], index: usize, page_label: &gtk::Label) {
+fn render_office_document_page(content: &gtk::Box, pages: &[String], index: usize, page_label: &gtk::Label, scale: f64) {
     while let Some(child) = content.first_child() {
         content.remove(&child);
     }
     if let Some(html) = pages.get(index) {
-        content.append(&office_page_label(html));
+        content.append(&office_page_label(html, scale));
     }
     page_label.set_text(&format!("Page {} of {}", index + 1, pages.len()));
 }
@@ -4163,9 +4166,18 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>) {
     let page_label = gtk::Label::new(None);
     page_label.add_css_class("numeric");
     let next = gtk::Button::with_label("Next");
+    let zoom_out = gtk::Button::with_label("−");
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    let zoom_reset = gtk::Button::with_label("Reset");
     toolbar.append(&previous);
     toolbar.append(&page_label);
     toolbar.append(&next);
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&zoom_reset);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -4180,7 +4192,8 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>) {
     body.append(&scroll);
     let pages = Rc::new(pages);
     let current = Rc::new(Cell::new(0usize));
-    render_office_document_page(&content, &pages, 0, &page_label);
+    let scale = Rc::new(Cell::new(1.0f64));
+    render_office_document_page(&content, &pages, 0, &page_label, scale.get());
     previous.set_sensitive(false);
     next.set_sensitive(pages.len() > 1);
     {
@@ -4190,10 +4203,11 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>) {
         let label = page_label.clone();
         let next_button = next.clone();
         let previous_button = previous.clone();
+        let scale = scale.clone();
         previous.connect_clicked(move |_| {
             let index = current.get().saturating_sub(1);
             current.set(index);
-            render_office_document_page(&content, &pages, index, &label);
+            render_office_document_page(&content, &pages, index, &label, scale.get());
             previous_button.set_sensitive(index > 0);
             next_button.set_sensitive(index + 1 < pages.len());
         });
@@ -4205,12 +4219,53 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>) {
         let label = page_label.clone();
         let previous_button = previous.clone();
         let next_button = next.clone();
+        let scale = scale.clone();
         next.connect_clicked(move |_| {
             let index = (current.get() + 1).min(pages.len().saturating_sub(1));
             current.set(index);
-            render_office_document_page(&content, &pages, index, &label);
+            render_office_document_page(&content, &pages, index, &label, scale.get());
             previous_button.set_sensitive(index > 0);
             next_button.set_sensitive(index + 1 < pages.len());
+        });
+    }
+
+    {
+        let pages = pages.clone();
+        let current = current.clone();
+        let content = content.clone();
+        let label = page_label.clone();
+        let scale = scale.clone();
+        let zoom_label = zoom_label.clone();
+        zoom_out.connect_clicked(move |_| {
+            scale.set((scale.get() - 0.1).max(0.5));
+            zoom_label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render_office_document_page(&content, &pages, current.get(), &label, scale.get());
+        });
+    }
+    {
+        let pages = pages.clone();
+        let current = current.clone();
+        let content = content.clone();
+        let label = page_label.clone();
+        let scale = scale.clone();
+        let zoom_label = zoom_label.clone();
+        zoom_in.connect_clicked(move |_| {
+            scale.set((scale.get() + 0.1).min(3.0));
+            zoom_label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render_office_document_page(&content, &pages, current.get(), &label, scale.get());
+        });
+    }
+    {
+        let pages = pages.clone();
+        let current = current.clone();
+        let content = content.clone();
+        let label = page_label.clone();
+        let scale = scale.clone();
+        let zoom_label = zoom_label.clone();
+        zoom_reset.connect_clicked(move |_| {
+            scale.set(1.0);
+            zoom_label.set_text("100%");
+            render_office_document_page(&content, &pages, current.get(), &label, scale.get());
         });
     }
 }
@@ -4324,7 +4379,7 @@ fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f6
                     picture.set_keep_aspect_ratio(true);
                     picture.upcast()
                 } else {
-                    let label = office_page_label(item["html"].as_str().unwrap_or(""));
+                    let label = office_page_label(item["html"].as_str().unwrap_or(""), 1.0);
                     label.set_size_request(w, h);
                     let frame = gtk::Frame::new(None);
                     frame.set_child(Some(&label));
