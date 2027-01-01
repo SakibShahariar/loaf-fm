@@ -35,6 +35,10 @@ fn staged_extract_places_files_without_overwriting() {
     fs::write(destination.join("data.txt"), b"existing").unwrap();
     let archive = root.join("sample.tar.gz");
     make_tar(&source, &archive);
+    let listed = loaf_core::archive::with_implied_dirs(
+        loaf_core::archive::list(&archive, "").unwrap()
+    );
+    assert!(listed.iter().any(|entry| entry.path.ends_with("data.txt") && !entry.is_dir));
 
     let (created, failed) = loaf_core::archive_ops::extract_safely(
         &archive,
