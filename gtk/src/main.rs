@@ -5714,7 +5714,7 @@ fn show_create_folder_dialog(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
-    if nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://") {
+    if nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://") {
         status.set_text("Creating folders is not available in virtual views");
         return;
     }
@@ -6600,7 +6600,7 @@ fn start_recursive_search(
         return;
     }
     if root_override.is_none() && (nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://")) {
-        status.set_text("Search inside archives is not supported yet");
+        status.set_text("Recursive search is not available in virtual views");
         return;
     }
     let root = root_override.unwrap_or_else(|| nav.borrow().current.clone());
