@@ -4140,6 +4140,82 @@ fn apply_permissions(path: &Path, mode: u32, recursive: bool) -> Result<(usize, 
     }
 }
 
+fn show_open_with_dialog(
+    parent: &gtk::Window,
+    paths: &[PathBuf],
+    status: &gtk::Label,
+) {
+    let Some(first) = paths.first() else { return };
+    let (content_type, _) = gtk::gio::content_type_guess(Some(first), None);
+    let apps = gtk::gio::AppInfo::all_for_type(&content_type);
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Open With")
+        .default_width(420)
+        .default_height(420)
+        .build();
+    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content.append(&gtk::Label::new(Some(&format!(
+        "Choose an application for {}",
+        first.file_name().unwrap_or_default().to_string_lossy()
+    ))));
+    let always_default = gtk::CheckButton::with_label("Always use this application for this file type");
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    let status = status.clone();
+    for app in apps {
+        let row = gtk::ListBoxRow::new();
+        let button = gtk::Button::with_label(&app.display_name());
+        button.set_halign(gtk::Align::Fill);
+        button.set_hexpand(true);
+        button.add_css_class("flat");
+        row.set_child(Some(&button));
+        list.append(&row);
+        let app = app.clone();
+        let paths = paths.to_vec();
+        let content_type = content_type.clone();
+        let default = always_default.clone();
+        let status = status.clone();
+        let dialog = dialog.clone();
+        button.connect_clicked(move |_| {
+            if default.is_active() {
+                if let Err(error) = app.set_as_default_for_type(&content_type) {
+                    status.set_text(&format!("Could not set default application: {error}"));
+                }
+            }
+            let files: Vec<gtk::gio::File> = paths.iter().map(gtk::gio::File::for_path).collect();
+            match app.launch(&files, None::<&gtk::gio::AppLaunchContext>) {
+                Ok(()) => status.set_text(&format!("Opened with {}", app.display_name())),
+                Err(error) => status.set_text(&format!("Could not launch application: {error}")),
+            }
+            dialog.close();
+        });
+    }
+    if list.first_child().is_none() {
+        let empty = gtk::Label::new(Some("No compatible applications were found."));
+        empty.add_css_class("dim-label");
+        content.append(&empty);
+    } else {
+        let scroll = gtk::ScrolledWindow::builder()
+            .min_content_height(240)
+            .vexpand(true)
+            .child(&list)
+            .build();
+        content.append(&scroll);
+        content.append(&always_default);
+    }
+    dialog.content_area().append(&content);
+    dialog.connect_response(|dialog, _| dialog.close());
+    dialog.present();
+}
+
 fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let dialog = gtk::Dialog::builder()
         .transient_for(parent)
