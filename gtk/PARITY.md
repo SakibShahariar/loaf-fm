@@ -26,7 +26,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 | `src/trash.rs` | Partial | Trash view, restore, permanent delete, and empty-trash confirmation exist; match multi-select restore/delete, trash metadata, volume trash, empty-trash safeguards, and edge cases. |
 | `src/archive.rs`, `src/zip*.rs`, `src/opened.rs` | Not started | Browse, extract, create, update, password-protected archives, member operations, open-archive recovery, and conflict workflows. |
 | Create/template operations | Partial | New folder exists; create file, templates, duplicate, links, and all Qt validations remain. |
-| Properties in `qml/PropertiesDialog.qml`, `src/info.rs` | Partial | Basic asynchronous metadata exists; implement all tabs, recursive folder size, checksums/verification, permissions editing, default app, extra metadata, disk usage, and custom icon editing. |
+| Properties in `qml/PropertiesDialog.qml`, `src/info.rs` | Partial | Asynchronous metadata, recursive folder size, MD5/SHA-256 checksums, and symlink-safe sizing exist; implement all tabs, hash comparison/verification, permissions editing, default app, extra metadata, disk usage, and custom icon editing. |
 
 ## Preview, editors, and document handling
 
