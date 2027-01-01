@@ -6430,7 +6430,13 @@ fn copy_selection_to_clipboard(
     cut: bool,
     status: &gtk::Label,
 ) {
-    let mut paths: Vec<PathBuf> = nav.borrow().view.selected_paths().iter().cloned().collect();
+    let state = nav.borrow();
+    if state.trash_mode || state.current.to_string_lossy().starts_with("archive://") {
+        status.set_text("Copy and Cut are unavailable in this view");
+        return;
+    }
+    let mut paths: Vec<PathBuf> = state.view.selected_paths().iter().cloned().collect();
+    drop(state);
     paths.sort();
     if paths.is_empty() {
         status.set_text("Select one or more items first");
@@ -6565,8 +6571,11 @@ fn paste_clipboard_into(
         );
         return;
     };
-    let destination_dir = target_nav.borrow().current.clone();
-    if !destination_dir.is_dir() {
+    let (destination_dir, destination_is_virtual) = {
+        let state = target_nav.borrow();
+        (state.current.clone(), state.trash_mode || state.current.to_string_lossy().starts_with("archive://"))
+    };
+    if destination_is_virtual || !destination_dir.is_dir() {
         target_status.set_text("The destination folder is no longer available");
         return;
     }
