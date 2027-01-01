@@ -3788,6 +3788,11 @@ fn render_files(
         create_archive_button.add_css_class("flat");
         create_archive_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&create_archive_button);
+        let already_starred = loaf_core::xdg::starred().contains(&path);
+        let star_button = gtk::Button::with_label(if already_starred { "Remove from Starred" } else { "Add to Starred" });
+        star_button.add_css_class("flat");
+        star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
+        menu.append(&star_button);
         let rename_button = gtk::Button::with_label("Rename…");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
@@ -3843,6 +3848,25 @@ fn render_files(
         let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
         let location_ref = location.clone();
         let status_ref = status.clone();
+
+        let star_target = target.clone();
+        let star_nav = nav_weak.clone();
+        let star_list = list_weak.clone();
+        let star_location = location_ref.clone();
+        let star_status = status_ref.clone();
+        star_button.connect_clicked(move |_| {
+            let starred = loaf_core::xdg::starred().contains(&star_target);
+            match loaf_core::xdg::set_starred(&star_target, !starred) {
+                Ok(()) => {
+                    star_status.set_text(if starred { "Removed from Starred" } else { "Added to Starred" });
+                    if let (Some(nav), Some(list)) = (star_nav.upgrade(), star_list.upgrade()) {
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &star_location, &star_status);
+                    }
+                }
+                Err(error) => star_status.set_text(&format!("Could not update Starred: {error}")),
+            }
+        });
 
         let browse_target = target.clone();
         let browse_nav = nav_weak.clone();
@@ -4248,13 +4272,16 @@ fn attach_grid_actions(
     extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let create_archive_button = gtk::Button::with_label("Create Archive…");
     create_archive_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
+    let already_starred = loaf_core::xdg::starred().contains(path);
+    let star_button = gtk::Button::with_label(if already_starred { "Remove from Starred" } else { "Add to Starred" });
+    star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let rename_button = gtk::Button::with_label("Rename…");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -4298,6 +4325,25 @@ fn attach_grid_actions(
     let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
     let location_ref = location.clone();
     let status_ref = status.clone();
+
+    let star_target = path.to_path_buf();
+    let star_nav = nav_weak.clone();
+    let star_list = list_weak.clone();
+    let star_location = location_ref.clone();
+    let star_status = status_ref.clone();
+    star_button.connect_clicked(move |_| {
+        let starred = loaf_core::xdg::starred().contains(&star_target);
+        match loaf_core::xdg::set_starred(&star_target, !starred) {
+            Ok(()) => {
+                star_status.set_text(if starred { "Removed from Starred" } else { "Added to Starred" });
+                if let (Some(nav), Some(list)) = (star_nav.upgrade(), star_list.upgrade()) {
+                    let current = nav.borrow().current.clone();
+                    populate_files(&list, &current, &nav, &star_location, &star_status);
+                }
+            }
+            Err(error) => star_status.set_text(&format!("Could not update Starred: {error}")),
+        }
+    });
 
     let browse_target = path.to_path_buf();
     let browse_nav = nav_weak.clone();
