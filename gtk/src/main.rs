@@ -3077,6 +3077,82 @@ fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
     });
 }
 
+fn append_image_preview(body: &gtk::Box, path: &Path) {
+    let file = gtk::gio::File::for_path(path);
+    let texture = match gtk::gdk::Texture::from_file(&file) {
+        Ok(texture) => texture,
+        Err(error) => {
+            append_quick_look_fallback(body, path, &format!("Image preview unavailable: {error}"));
+            return;
+        }
+    };
+    let natural_width = texture.width().max(1);
+    let natural_height = texture.height().max(1);
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_halign(gtk::Align::Center);
+    let zoom_out = gtk::Button::with_label("−");
+    zoom_out.set_tooltip_text(Some("Zoom out"));
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    zoom_in.set_tooltip_text(Some("Zoom in"));
+    let zoom_reset = gtk::Button::with_label("Fit"));
+    zoom_reset.set_tooltip_text(Some("Reset image size"));
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&zoom_reset);
+
+    let picture = gtk::Picture::new();
+    picture.set_paintable(Some(&texture));
+    picture.set_can_shrink(false);
+    picture.set_keep_aspect_ratio(true);
+    picture.set_halign(gtk::Align::Center);
+    picture.set_valign(gtk::Align::Start);
+    picture.set_size_request(natural_width, natural_height);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&picture)
+        .build();
+    body.append(&toolbar);
+    body.append(&scroll);
+    let scale = Rc::new(Cell::new(1.0f64));
+    let apply_zoom = {
+        let picture = picture.clone();
+        let label = zoom_label.clone();
+        let scale = scale.clone();
+        move || {
+            let value = scale.get();
+            picture.set_size_request(
+                ((natural_width as f64 * value).round() as i32).max(1),
+                ((natural_height as f64 * value).round() as i32).max(1),
+            );
+            label.set_text(&format!("{}%", (value * 100.0).round() as u32));
+        }
+    };
+    {
+        let scale = scale.clone();
+        let apply = apply_zoom.clone();
+        zoom_out.connect_clicked(move |_| {
+            scale.set((scale.get() - 0.1).max(0.1));
+            apply();
+        });
+    }
+    {
+        let scale = scale.clone();
+        let apply = apply_zoom.clone();
+        zoom_in.connect_clicked(move |_| {
+            scale.set((scale.get() + 0.1).min(5.0));
+            apply();
+        });
+    }
+    zoom_reset.connect_clicked(move |_| {
+        scale.set(1.0);
+        apply_zoom();
+    });
+}
+
 fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     if parse_archive_location(path).is_some() {
         preview_archive_member(parent.upcast_ref(), path);
@@ -3137,14 +3213,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     } else {
         let image_file = is_previewable_image(name);
     if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_IMAGE_PREVIEW_BYTES) {
-        let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
-        picture.set_can_shrink(true);
-        picture.set_keep_aspect_ratio(true);
-        picture.set_hexpand(true);
-        picture.set_vexpand(true);
-        picture.set_halign(gtk::Align::Fill);
-        picture.set_valign(gtk::Align::Fill);
-        body.append(&picture);
+        append_image_preview(&body, path);
     } else {
         let text_file = is_previewable_text(name);
         if text_file {
