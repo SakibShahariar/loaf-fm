@@ -934,6 +934,7 @@ fn build_ui(app: &adw::Application) {
         let nav = secondary_nav.clone();
         let list = secondary_list.clone();
         let entry = secondary_location.clone();
+        let search_entry = secondary_search.clone();
         let status_label = secondary_status.clone();
         let hidden_toggle = secondary_hidden.clone();
         let backup_toggle = secondary_backups.clone();
@@ -991,6 +992,12 @@ fn build_ui(app: &adw::Application) {
                 return gtk::glib::Propagation::Stop;
             }
             if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && (key == gtk::gdk::Key::f || key == gtk::gdk::Key::F)
+            {
+                search_entry.grab_focus();
+                return gtk::glib::Propagation::Stop;
+            }
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
                 && (key == gtk::gdk::Key::h || key == gtk::gdk::Key::H)
             {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
@@ -1012,6 +1019,13 @@ fn build_ui(app: &adw::Application) {
                 let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
                 if let Some(target) = target {
                     trash_selected(&target, &nav, &list, &entry, &status_label);
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
+            if key == gtk::gdk::Key::space && !editing_text {
+                let target = selected_preview_path(&nav);
+                if let (Some(parent), Some(path)) = (parent_window.upgrade(), target) {
+                    show_quick_look(&parent, &path);
                     return gtk::glib::Propagation::Stop;
                 }
             }
