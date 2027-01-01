@@ -4273,7 +4273,11 @@ fn show_create_archive_dialog(
         return;
     }
     let default_name = if items.len() == 1 {
-        first.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into())
+        if first.is_dir() {
+            first.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into())
+        } else {
+            first.file_stem().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into())
+        }
     } else {
         "Archive".into()
     };
@@ -4325,7 +4329,7 @@ fn show_create_archive_dialog(
             return;
         }
         let base = name.text().trim().to_string();
-        if base.is_empty() || base == "." || base == ".." || base.contains('/') || base.contains('\\0') {
+        if base.is_empty() || base == "." || base == ".." || base.contains('/') || base.contains('\0') {
             error.set_text("Enter a valid archive name");
             return;
         }
