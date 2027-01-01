@@ -12083,6 +12083,19 @@ mod tests {
         assert!(python.iter().any(|(_, _, kind)| *kind == "comment"));
     }
 
+        #[test]
+    fn quick_look_highlighting_handles_rust_lifetimes_and_sql_comments() {
+        let rust = code_highlight_spans("fn borrow<'a>(value: &'a str) { let count = 2; }", "rust");
+        assert!(rust.iter().any(|(start, end, kind)| *kind == "keyword"
+            && "fn borrow<'a>(value: &'a str) { let count = 2; }".chars().collect::<Vec<_>>()[*start..*end] == ['l','e','t']));
+        assert!(rust.iter().any(|(_, _, kind)| *kind == "number"));
+        let sql = code_highlight_spans("SELECT 1 -- note\nFROM files", "sql");
+        assert!(sql.iter().any(|(_, _, kind)| *kind == "comment"));
+        assert_eq!(preview_code_language("Main.kt"), "java");
+        assert_eq!(preview_code_language("Dockerfile"), "shell");
+    }
+
+
 
 
 
