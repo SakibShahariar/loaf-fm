@@ -7306,15 +7306,20 @@ fn show_properties_dialog(
             let output = output.clone();
             let status = status.clone();
             let button = button.clone();
+            // The clicked handler may run repeatedly. Give each completion poll
+            // its own widget/state handles instead of moving the handler captures.
+            let chart_rows = sunburst_rows.clone();
+            let chart_selected = sunburst_selected.clone();
+            let chart = sunburst.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
                 match receiver.try_recv() {
                     Ok(rows) => {
                         while let Some(child) = output.first_child() { output.remove(&child); }
                         let total = rows.iter().map(|row| row.2).sum::<u64>();
-                        *sunburst_rows.borrow_mut() = rows.iter().map(|row| (row.0.clone(), row.2)).collect();
-                        sunburst_selected.set(None);
-                        sunburst.set_visible(total > 0);
-                        sunburst.queue_draw();
+                        *chart_rows.borrow_mut() = rows.iter().map(|row| (row.0.clone(), row.2)).collect();
+                        chart_selected.set(None);
+                        chart.set_visible(total > 0);
+                        chart.queue_draw();
                         let row_count = rows.len();
                         if rows.is_empty() {
                             status.set_text("No readable items were found in this folder.");
