@@ -68,7 +68,7 @@ saved searches, full properties tabs, operation history and
 undo/redo, archives, drag-and-drop, persistent view preferences, complete
 Quick Look media/document support, device/network/cloud integrations, all
 settings pages, and the advanced editor.
-Quick Look currently supports raster images, text/code, rendered Markdown, zoomable raster image previews and paged PDFs with zoom controls, native Office documents, spreadsheets and presentations (with LibreOffice fallback for legacy formats), EPUB chapter navigation, and GTK audio/video/GIF playback with GIO MIME sniffing. EPUB and office conversion require optional local capabilities only where documented; see [PARITY.md](PARITY.md) for the remaining Qt comparison gaps.
+Quick Look currently supports raster images, text/code, rendered Markdown, zoomable raster image previews and paged PDFs with zoom controls, native Office documents, spreadsheets and presentations (with LibreOffice fallback for legacy formats), EPUB chapter navigation with text zoom, and GTK audio/video/GIF playback with GIO MIME sniffing. EPUB and office conversion require optional local capabilities only where documented; see [PARITY.md](PARITY.md) for the remaining Qt comparison gaps.
 
 The core crate will continue to absorb UI-independent services so both frontends
 can converge on the same tested behavior without changing the Qt frontend.
