@@ -3439,14 +3439,15 @@ fn render_files(
         menu.set_margin_end(6);
         let properties_button = gtk::Button::with_label("Properties…");
         properties_button.add_css_class("flat");
+        properties_button.set_visible(!nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&properties_button);
         let open_with_button = gtk::Button::with_label("Open With…");
         open_with_button.add_css_class("flat");
-        open_with_button.set_visible(!nav.borrow().trash_mode && target.is_file());
+        open_with_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://") && target.is_file());
         menu.append(&open_with_button);
         let extract_here_button = gtk::Button::with_label("Extract Here");
         extract_here_button.add_css_class("flat");
-        extract_here_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(&target));
+        extract_here_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://") && loaf_core::archive::is_archive(&target));
         menu.append(&extract_here_button);
         let extract_folder_button = gtk::Button::with_label("Extract to Folder");
         extract_folder_button.add_css_class("flat");
@@ -3454,7 +3455,7 @@ fn render_files(
         menu.append(&extract_folder_button);
         let create_archive_button = gtk::Button::with_label("Create Archive…");
         create_archive_button.add_css_class("flat");
-        create_archive_button.set_visible(!nav.borrow().trash_mode);
+        create_archive_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&create_archive_button);
         let rename_button = gtk::Button::with_label("Rename…");
         rename_button.add_css_class("flat");
@@ -3475,8 +3476,9 @@ fn render_files(
         delete_forever_button.add_css_class("flat");
         menu.append(&delete_forever_button);
         let in_trash = nav.borrow().trash_mode;
+        let in_archive = nav.borrow().current.to_string_lossy().starts_with("archive://");
         for button in [&rename_button, &copy_button, &move_button, &trash_button] {
-            button.set_visible(!in_trash);
+            button.set_visible(!in_trash && !in_archive);
         }
         restore_button.set_visible(in_trash);
         delete_forever_button.set_visible(in_trash);
@@ -3890,14 +3892,15 @@ fn attach_grid_actions(
     menu.set_margin_start(6);
     menu.set_margin_end(6);
     let properties_button = gtk::Button::with_label("Properties…");
+    properties_button.set_visible(!nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let open_with_button = gtk::Button::with_label("Open With…");
-    open_with_button.set_visible(!nav.borrow().trash_mode && path.is_file());
+    open_with_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://") && path.is_file());
     let extract_here_button = gtk::Button::with_label("Extract Here");
-    extract_here_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
+    extract_here_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://") && loaf_core::archive::is_archive(path));
     let extract_folder_button = gtk::Button::with_label("Extract to Folder");
     extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let create_archive_button = gtk::Button::with_label("Create Archive…");
-    create_archive_button.set_visible(!nav.borrow().trash_mode);
+    create_archive_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let rename_button = gtk::Button::with_label("Rename…");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
@@ -3909,8 +3912,9 @@ fn attach_grid_actions(
         menu.append(button);
     }
     let in_trash = nav.borrow().trash_mode;
+    let in_archive = nav.borrow().current.to_string_lossy().starts_with("archive://");
     for button in [&rename_button, &copy_button, &move_button, &trash_button] {
-        button.set_visible(!in_trash);
+        button.set_visible(!in_trash && !in_archive);
     }
     restore_button.set_visible(in_trash);
     delete_forever_button.set_visible(in_trash);
