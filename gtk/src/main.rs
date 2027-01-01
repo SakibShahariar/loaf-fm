@@ -5817,6 +5817,12 @@ fn calculate_directory_size(root: &Path) -> (u64, u64, u64, u64) {
     (bytes, files, directories, errors)
 }
 
+fn checksum_matches(expected: &str, md5: &str, sha256: &str) -> bool {
+    let expected = expected.trim();
+    !expected.is_empty()
+        && (expected.eq_ignore_ascii_case(md5) || expected.eq_ignore_ascii_case(sha256))
+}
+
 fn calculate_file_checksums(path: &Path) -> std::io::Result<(String, String)> {
     use md5::Digest;
     let mut file = std::fs::File::open(path)?;
@@ -6419,7 +6425,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                 result.set_text("Calculate checksums first");
                 return;
             };
-            if expected == md5.as_str() || expected == sha256.as_str() {
+            if checksum_matches(&expected, md5, sha256) {
                 result.set_text("✓ Match");
                 result.add_css_class("success");
                 result.remove_css_class("error");
@@ -8822,5 +8828,25 @@ mod trash_selection_tests {
             trash_action_paths(&first, &[first.clone()].into_iter().collect()),
             vec![first]
         );
+    }
+}
+
+#[cfg(test)]
+mod checksum_verification_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_md5_and_sha256_case_insensitively() {
+        assert!(checksum_matches("900150983cd24fb0d6963f7d28e17f72",
+            "900150983cd24fb0d6963f7d28e17f72", "ba7816bf8f01cfea"));
+        assert!(checksum_matches(" BA7816BF8F01CFEA ",
+            "900150983cd24fb0d6963f7d28e17f72", "ba7816bf8f01cfea"));
+    }
+
+    #[test]
+    fn rejects_empty_and_mismatched_hashes() {
+        assert!(!checksum_matches("", "abc", "def"));
+        assert!(!checksum_matches("  ", "abc", "def"));
+        assert!(!checksum_matches("abcd", "abc", "def"));
     }
 }
