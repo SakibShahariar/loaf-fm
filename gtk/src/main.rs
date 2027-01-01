@@ -5813,6 +5813,123 @@ fn show_batch_rename_dialog(
     dialog.present();
 }
 
+
+fn disk_usage_ring_at(rings: &[disk_usage::Ring], x: f64, y: f64, width: f64, height: f64) -> Option<usize> {
+    if !x.is_finite() || !y.is_finite() || width <= 0.0 || height <= 0.0 { return None; }
+    let cx = width / 2.0;
+    let cy = height / 2.0;
+    let outer = (width.min(height) / 2.0 - 4.0).max(24.0);
+    let inner = outer * 0.41;
+    let span = (outer - inner) / 3.0;
+    let dx = x - cx;
+    let dy = y - cy;
+    let radius = (dx * dx + dy * dy).sqrt();
+    if radius < inner || radius > outer { return None; }
+    let depth = ((radius - inner) / span).floor() as usize;
+    if depth >= 3 { return None; }
+    let angle = (dy.atan2(dx) + std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU)
+        % std::f64::consts::TAU;
+    let fraction = angle / std::f64::consts::TAU;
+    rings.iter().position(|ring| ring.depth == depth && fraction >= ring.start && fraction < ring.end)
+}
+
+fn render_disk_usage_focus(
+    tree: Rc<disk_usage::DiskUsageTree>,
+    node_id: usize,
+    breadcrumbs_box: &gtk::Box,
+    metrics: &gtk::Label,
+    entries_box: &gtk::Box,
+    focus_data: &Rc<RefCell<Option<disk_usage::Focus>>>,
+    selected_ring: &Rc<Cell<Option<usize>>>,
+    chart: &gtk::DrawingArea,
+    status: &gtk::Label,
+) {
+    let focus = tree.focus(node_id);
+    *focus_data.borrow_mut() = Some(focus.clone());
+    selected_ring.set(None);
+    while let Some(child) = breadcrumbs_box.first_child() { breadcrumbs_box.remove(&child); }
+    for crumb in &focus.breadcrumbs {
+        let button = gtk::Button::with_label(&crumb.name);
+        button.add_css_class("flat");
+        button.set_sensitive(crumb.node_id != focus.node_id);
+        let tree = tree.clone();
+        let node = crumb.node_id;
+        let crumbs = breadcrumbs_box.clone();
+        let metrics = metrics.clone();
+        let entries = entries_box.clone();
+        let focus_data = focus_data.clone();
+        let selected = selected_ring.clone();
+        let chart = chart.clone();
+        let status = status.clone();
+        button.connect_clicked(move |_| render_disk_usage_focus(
+            tree.clone(), node, &crumbs, &metrics, &entries, &focus_data, &selected, &chart, &status
+        ));
+        breadcrumbs_box.append(&button);
+    }
+    metrics.set_text(&format!(
+        "{} · {} allocated · {} logical · {} files · {} folders{}",
+        focus.path.display(),
+        format_size(focus.allocated),
+        format_size(focus.logical),
+        focus.files,
+        focus.directories,
+        if focus.error_count > 0 { &format!(" · {} unreadable items", focus.error_count) } else { "" }
+    ));
+    while let Some(child) = entries_box.first_child() { entries_box.remove(&child); }
+    let total = focus.allocated;
+    for entry in &focus.entries {
+        let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let name = if entry.is_dir && !entry.omitted {
+            let button = gtk::Button::with_label(&entry.name);
+            button.add_css_class("flat");
+            button.set_halign(gtk::Align::Start);
+            if let Some(child_id) = entry.node_id {
+                let tree = tree.clone();
+                let crumbs = breadcrumbs_box.clone();
+                let metrics = metrics.clone();
+                let entries_box = entries_box.clone();
+                let focus_data = focus_data.clone();
+                let selected = selected_ring.clone();
+                let chart = chart.clone();
+                let status = status.clone();
+                button.connect_clicked(move |_| render_disk_usage_focus(
+                    tree.clone(), child_id, &crumbs, &metrics, &entries_box, &focus_data, &selected, &chart, &status
+                ));
+            }
+            button
+        } else {
+            let label = gtk::Button::with_label(&entry.name);
+            label.add_css_class("flat");
+            label.set_halign(gtk::Align::Start);
+            label.set_sensitive(false);
+            label
+        };
+        name.set_hexpand(true);
+        line.append(&name);
+        let size = gtk::Label::new(Some(&format!(
+            "{} allocated · {} logical · {:.1}%",
+            format_size(entry.allocated), format_size(entry.logical), entry.percent
+        )));
+        size.add_css_class("dim-label");
+        size.set_xalign(1.0);
+        line.append(&size);
+        let bar = gtk::ProgressBar::new();
+        bar.set_fraction((entry.percent / 100.0).clamp(0.0, 1.0));
+        bar.set_show_text(true);
+        bar.set_text(Some(&format!("{:.1}%", entry.percent)));
+        item.append(&line);
+        item.append(&bar);
+        entries_box.append(&item);
+    }
+    status.set_text(if focus.error_count > 0 {
+        &format!("Analysis complete with {} unreadable item(s) skipped.", focus.error_count)
+    } else {
+        "Cached allocation tree · select a directory ring, breadcrumb, or folder row to drill down."
+    });
+    chart.queue_draw();
+}
+
 fn calculate_directory_size(root: &Path) -> (u64, u64, u64, u64) {
     let mut stack = vec![root.to_path_buf()];
     let mut bytes = 0u64;
@@ -7274,144 +7391,214 @@ fn show_properties_dialog(
     folder_size_result.set_xalign(0.0);
     folder_size_result.set_wrap(true);
     storage_page.append(&folder_size_result);
-    let breakdown_button = gtk::Button::with_label("Analyze Folder Allocation");
+
+    let breakdown_button = gtk::Button::with_label("Analyze Disk Usage");
     breakdown_button.set_visible(is_real_dir);
     storage_page.append(&breakdown_button);
-    let breakdown_status = gtk::Label::new(None);
+    let breakdown_cancel = gtk::Button::with_label("Cancel Analysis");
+    breakdown_cancel.set_visible(false);
+    storage_page.append(&breakdown_cancel);
+    let breakdown_status = gtk::Label::new(Some("Analyze this folder to explore allocated disk usage."));
     breakdown_status.set_xalign(0.0);
     breakdown_status.set_wrap(true);
-    breakdown_status.set_visible(false);
     storage_page.append(&breakdown_status);
+
     let breakdown_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
     storage_page.append(&breakdown_box);
+    let metrics = gtk::Label::new(None);
+    metrics.set_xalign(0.0);
+    metrics.set_wrap(true);
+    metrics.set_selectable(true);
+    metrics.set_visible(false);
+    breakdown_box.append(&metrics);
+    let breadcrumbs_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    breadcrumbs_box.set_homogeneous(false);
+    breakdown_box.append(&breadcrumbs_box);
     let sunburst = gtk::DrawingArea::new();
-    sunburst.set_content_width(520);
-    sunburst.set_content_height(280);
+    sunburst.set_content_width(320);
+    sunburst.set_content_height(320);
+    sunburst.set_halign(gtk::Align::Center);
     sunburst.set_hexpand(true);
     sunburst.set_visible(false);
     breakdown_box.append(&sunburst);
-    let sunburst_rows: Rc<RefCell<Vec<(String, u64)>>> = Rc::new(RefCell::new(Vec::new()));
-    let sunburst_selected: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
+    let entries_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    breakdown_box.append(&entries_box);
+
+    let disk_tree: Rc<RefCell<Option<Rc<disk_usage::DiskUsageTree>>>> = Rc::new(RefCell::new(None));
+    let focus_data: Rc<RefCell<Option<disk_usage::Focus>>> = Rc::new(RefCell::new(None));
+    let selected_ring: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
+    let scan_cancelled = Rc::new(std::sync::atomic::AtomicBool::new(false));
     {
-        let rows = sunburst_rows.clone();
-        let selected = sunburst_selected.clone();
+        let data = focus_data.clone();
+        let selected = selected_ring.clone();
         sunburst.set_draw_func(move |_, cr, width, height| {
-            let values = rows.borrow();
-            let total = values.iter().map(|v| v.1).sum::<u64>();
+            let Some(focus) = data.borrow().as_ref().cloned() else { return; };
+            let total = focus.allocated;
             if total == 0 { return; }
-            let cx = width as f64 / 2.0; let cy = height as f64 / 2.0;
-            let outer = (width.min(height) as f64 * 0.43).max(30.0); let inner = outer * 0.48;
-            let colors = [(0.25,0.52,0.88),(0.28,0.68,0.56),(0.91,0.57,0.25),(0.65,0.48,0.83),(0.83,0.39,0.48),(0.42,0.67,0.79)];
-            let mut start = -std::f64::consts::FRAC_PI_2;
-            for (i, (_, bytes)) in values.iter().enumerate() {
-                if *bytes == 0 { continue; }
-                let end = start + std::f64::consts::TAU * (*bytes as f64 / total as f64);
-                let (r,g,b) = colors[i % colors.len()];
-                let (r,g,b) = if selected.get() == Some(i) {(r*0.68+0.32,g*0.68+0.32,b*0.68+0.32)} else {(r,g,b)};
-                cr.new_path(); cr.arc(cx,cy,outer,start,end);
-                cr.line_to(cx+inner*end.cos(),cy+inner*end.sin()); cr.arc_negative(cx,cy,inner,end,start); cr.close_path();
-                cr.set_source_rgb(r,g,b); let _ = cr.fill_preserve(); cr.set_source_rgb(0.12,0.13,0.15); let _ = cr.stroke();
-                start = end;
+            let cx = width as f64 / 2.0;
+            let cy = height as f64 / 2.0;
+            let outer = (width.min(height) as f64 / 2.0 - 4.0).max(24.0);
+            let inner = outer * 0.41;
+            let ring_span = (outer - inner) / 3.0;
+            let palette = [
+                (0.25,0.52,0.88),(0.28,0.68,0.56),(0.91,0.57,0.25),
+                (0.65,0.48,0.83),(0.83,0.39,0.48),(0.42,0.67,0.79),
+                (0.75,0.68,0.30),(0.35,0.70,0.72)
+            ];
+            cr.arc(cx,cy,outer,0.0,std::f64::consts::TAU);
+            cr.set_source_rgb(0.18,0.19,0.21);
+            let _ = cr.fill();
+            for (index, ring) in focus.rings.iter().enumerate() {
+                let r0 = inner + ring.depth as f64 * ring_span + 1.5;
+                let r1 = inner + (ring.depth + 1) as f64 * ring_span - 1.5;
+                if r1 <= r0 || ring.end <= ring.start { continue; }
+                let a0 = -std::f64::consts::FRAC_PI_2 + ring.start * std::f64::consts::TAU;
+                let a1 = -std::f64::consts::FRAC_PI_2 + ring.end * std::f64::consts::TAU;
+                let (mut r,mut g,mut b) = if ring.color_slot == usize::MAX {
+                    (0.42,0.43,0.45)
+                } else { palette[ring.color_slot % palette.len()] };
+                if ring.depth == 1 { r*=0.88; g*=0.88; b*=0.88; }
+                if ring.depth == 2 { r*=0.75; g*=0.75; b*=0.75; }
+                if selected.get() == Some(index) { r=(r+1.0)*0.5; g=(g+1.0)*0.5; b=(b+1.0)*0.5; }
+                cr.new_path();
+                cr.arc(cx,cy,r1,a0,a1);
+                cr.line_to(cx+r0*a1.cos(),cy+r0*a1.sin());
+                cr.arc_negative(cx,cy,r0,a1,a0);
+                cr.close_path();
+                cr.set_source_rgb(r,g,b);
+                let _ = cr.fill_preserve();
+                cr.set_source_rgb(0.12,0.13,0.15);
+                let _ = cr.stroke();
             }
-            cr.arc(cx,cy,inner*0.88,0.0,std::f64::consts::TAU); cr.set_source_rgb(0.14,0.15,0.17); let _ = cr.fill();
-            let label = selected.get().and_then(|i| values.get(i)).map(|v| format_size(v.1)).unwrap_or_else(|| format_size(total));
-            cr.set_source_rgb(0.95,0.95,0.95); cr.select_font_face("Sans",gtk::cairo::FontSlant::Normal,gtk::cairo::FontWeight::Bold); cr.set_font_size(14.0);
-            if let Ok(ext) = cr.text_extents(&label) { cr.move_to(cx-ext.width()/2.0,cy+ext.height()/2.0); let _ = cr.show_text(&label); }
+            cr.arc(cx,cy,inner*0.88,0.0,std::f64::consts::TAU);
+            cr.set_source_rgb(0.14,0.15,0.17);
+            let _ = cr.fill();
+            let label = format_size(total);
+            cr.set_source_rgb(0.95,0.95,0.95);
+            cr.select_font_face("Sans",gtk::cairo::FontSlant::Normal,gtk::cairo::FontWeight::Bold);
+            cr.set_font_size(14.0);
+            if let Ok(ext) = cr.text_extents(&label) {
+                cr.move_to(cx-ext.width()/2.0,cy+ext.height()/2.0);
+                let _ = cr.show_text(&label);
+            }
         });
     }
     {
-        let rows = sunburst_rows.clone(); let selected = sunburst_selected.clone(); let chart = sunburst.clone();
-        let status = breakdown_status.clone(); let click = gtk::GestureClick::new();
+        let data = focus_data.clone();
+        let selected = selected_ring.clone();
+        let chart = sunburst.clone();
+        let tree = disk_tree.clone();
+        let crumbs = breadcrumbs_box.clone();
+        let metrics = metrics.clone();
+        let entries = entries_box.clone();
+        let status = breakdown_status.clone();
+        let click = gtk::GestureClick::new();
         click.connect_pressed(move |_,_,x,y| {
-            let values = rows.borrow();
-            let Some(index) = sunburst_segment_at(&values, x, y, chart.width() as f64, chart.height() as f64) else {
-                return;
-            };
-            if let Some((name, bytes)) = values.get(index) {
-                selected.set(Some(index));
-                status.set_text(&format!("Selected: {name} - {}", format_size(*bytes)));
-                chart.queue_draw();
+            let Some(focus) = data.borrow().as_ref().cloned() else { return; };
+            let Some(index) = disk_usage_ring_at(&focus.rings,x,y,chart.width() as f64,chart.height() as f64) else { return; };
+            selected.set(Some(index));
+            if let Some(ring) = focus.rings.get(index) {
+                if ring.is_dir {
+                    if let Some(node_id) = ring.node_id {
+                        if let Some(tree) = tree.borrow().as_ref().cloned() {
+                            render_disk_usage_focus(tree,node_id,&crumbs,&metrics,&entries,&data,&selected,&chart,&status);
+                        }
+                    }
+                } else {
+                    status.set_text(&format!("{} · {} allocated",ring.name,format_size(ring.allocated)));
+                    chart.queue_draw();
+                }
             }
-        }); sunburst.add_controller(click);
+        });
+        sunburst.add_controller(click);
     }
     {
         let path = path.to_path_buf();
         let output = breakdown_box.clone();
         let status = breakdown_status.clone();
-        breakdown_button.connect_clicked(move |button| {
+        let button = breakdown_button.clone();
+        let cancel_button = breakdown_cancel.clone();
+        let tree_state = disk_tree.clone();
+        let data = focus_data.clone();
+        let selected = selected_ring.clone();
+        let chart = sunburst.clone();
+        let crumbs = breadcrumbs_box.clone();
+        let metrics = metrics.clone();
+        let entries = entries_box.clone();
+        let cancel_flag = scan_cancelled.clone();
+        breakdown_button.connect_clicked(move |_| {
             button.set_sensitive(false);
-            status.set_visible(true);
-            status.set_text("Analyzing allocated space…");
+            cancel_button.set_visible(true);
+            status.set_text("Scanning folder hierarchy and allocated blocks…");
             while let Some(child) = output.first_child() { output.remove(&child); }
-            let (sender, receiver) = std::sync::mpsc::channel();
+            *tree_state.borrow_mut() = None;
+            *data.borrow_mut() = None;
+            cancel_flag.store(false,std::sync::atomic::Ordering::Relaxed);
+            let (sender,receiver) = std::sync::mpsc::channel();
             let path = path.clone();
+            let worker_cancel = cancel_flag.clone();
             std::thread::spawn(move || {
-                let _ = sender.send(calculate_directory_breakdown(&path));
+                let result = disk_usage::DiskUsageTree::scan_cancellable(&path,&|| {
+                    worker_cancel.load(std::sync::atomic::Ordering::Relaxed)
+                });
+                let _ = sender.send(result);
             });
-            let output = output.clone();
+            let tree_state = tree_state.clone();
+            let data = data.clone();
+            let selected = selected.clone();
+            let chart = chart.clone();
+            let crumbs = crumbs.clone();
+            let metrics = metrics.clone();
+            let entries = entries.clone();
             let status = status.clone();
             let button = button.clone();
-            // The clicked handler may run repeatedly. Give each completion poll
-            // its own widget/state handles instead of moving the handler captures.
-            let chart_rows = sunburst_rows.clone();
-            let chart_selected = sunburst_selected.clone();
-            let chart = sunburst.clone();
-            gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+            let cancel_button = cancel_button.clone();
+            let cancel_flag = cancel_flag.clone();
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(60),move || {
                 match receiver.try_recv() {
-                    Ok(rows) => {
-                        while let Some(child) = output.first_child() { output.remove(&child); }
-                        let total = rows.iter().map(|row| row.2).sum::<u64>();
-                        *chart_rows.borrow_mut() = rows.iter().map(|row| (row.0.clone(), row.2)).collect();
-                        chart_selected.set(None);
-                        chart.set_visible(total > 0);
-                        chart.queue_draw();
-                        let row_count = rows.len();
-                        if rows.is_empty() {
-                            status.set_text("No readable items were found in this folder.");
-                        } else {
-                            status.set_text(&format!(
-                                "Top-level items by allocated space · showing {} of {} · hard links counted once",
-                                row_count.min(500), row_count
-                            ));
-                            for (name, logical, allocated) in rows.into_iter().take(500) {
-                                let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                                let name_label = gtk::Label::new(Some(&name));
-                                name_label.set_xalign(0.0);
-                                name_label.set_hexpand(true);
-                                name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-                                let fraction = if total > 0 { allocated as f64 / total as f64 } else { 0.0 };
-                                let size_label = gtk::Label::new(Some(&format!(
-                                    "{} allocated · {} logical · {:.1}%",
-                                    format_size(allocated), format_size(logical), fraction * 100.0
-                                )));
-                                size_label.add_css_class("dim-label");
-                                size_label.set_xalign(1.0);
-                                line.append(&name_label);
-                                line.append(&size_label);
-                                let bar = gtk::ProgressBar::new();
-                                bar.set_show_text(true);
-                                bar.set_fraction(fraction.clamp(0.0, 1.0));
-                                bar.set_text(Some(&format!("{:.1}%", fraction * 100.0)));
-                                item.append(&line);
-                                item.append(&bar);
-                                output.append(&item);
-                            }
-                        }
+                    Ok(Ok(Some(tree))) => {
+                        let tree = Rc::new(tree);
+                        *tree_state.borrow_mut() = Some(tree.clone());
+                        render_disk_usage_focus(tree,0,&crumbs,&metrics,&entries,&data,&selected,&chart,&status);
+                        metrics.set_visible(true);
+                        chart.set_visible(true);
                         button.set_sensitive(true);
+                        cancel_button.set_visible(false);
                         gtk::glib::ControlFlow::Break
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        status.set_text("Folder allocation analysis failed.");
+                    Ok(Ok(None)) => {
+                        status.set_text("Disk usage analysis cancelled.");
                         button.set_sensitive(true);
+                        cancel_button.set_visible(false);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        status.set_text(&format!("Could not analyze this folder: {error}"));
+                        button.set_sensitive(true);
+                        cancel_button.set_visible(false);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                            status.set_text("Cancelling disk usage analysis…");
+                        }
+                        gtk::glib::ControlFlow::Continue
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        status.set_text("Disk usage analysis stopped unexpectedly.");
+                        button.set_sensitive(true);
+                        cancel_button.set_visible(false);
                         gtk::glib::ControlFlow::Break
                     }
                 }
             });
         });
+        let cancel_flag = scan_cancelled.clone();
+        breakdown_cancel.connect_clicked(move |_| {
+            cancel_flag.store(true,std::sync::atomic::Ordering::Relaxed);
+        });
     }
-    let storage_note = gtk::Label::new(Some("Folder size separates logical bytes from allocated filesystem blocks. Select a sunburst segment to highlight its allocated size."));
+    let storage_note = gtk::Label::new(Some("Three-level sunburst shows allocated filesystem blocks. Select directory segments or use breadcrumbs and folder rows to explore the cached scan; symlinks are excluded and hard links are counted once."));
     storage_note.set_xalign(0.0);
     storage_note.set_wrap(true);
     storage_note.add_css_class("dim-label");
