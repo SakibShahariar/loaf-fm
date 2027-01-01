@@ -97,6 +97,16 @@ impl DiskUsageTree {
             return Err("Choose a real folder, not a file or symbolic link.".into());
         }
         let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+        if let Some((_, fs_type)) = mount_info(&root) {
+            let virtual_fs = loaf_core::trash::is_virtual_fs(&fs_type)
+                && fs_type != "tmpfs" && fs_type != "overlay";
+            let remote_fs = matches!(fs_type.as_str(),
+                "nfs" | "nfs4" | "cifs" | "smb3" | "sshfs" | "davfs" | "9p" | "ceph" | "glusterfs"
+            );
+            if virtual_fs || remote_fs || fs_type.starts_with("fuse") {
+                return Err(format!("Disk usage analysis is not supported on the {fs_type} filesystem."));
+            }
+        }
         let root_meta = fs::symlink_metadata(&root).map_err(|e| e.to_string())?;
         let root_dev = root_meta.dev();
         let nested_mounts = nested_mounts(&root);
@@ -313,17 +323,24 @@ impl DiskUsageTree {
     }
 }
 
+fn mount_info(root: &Path) -> Option<(PathBuf, String)> {
+    fs::read_to_string("/proc/self/mounts").ok()?.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let _device = fields.next()?;
+            let mount = PathBuf::from(loaf_core::trash::unescape_mount(fields.next()?));
+            let fs_type = fields.next()?.to_string();
+            (root.starts_with(&mount)).then_some((mount, fs_type))
+        })
+        .max_by_key(|(mount, _)| mount.components().count())
+}
+
 fn nested_mounts(root: &Path) -> HashSet<PathBuf> {
     fs::read_to_string("/proc/self/mounts").unwrap_or_default().lines()
         .filter_map(|line| line.split_whitespace().nth(1))
-        .map(|mount| PathBuf::from(unescape_mount(mount)))
+        .map(|mount| PathBuf::from(loaf_core::trash::unescape_mount(mount)))
         .filter(|mount| mount != root && mount.starts_with(root))
         .collect()
-}
-
-fn unescape_mount(value: &str) -> String {
-    value.replace("\\040", " ").replace("\\011", "\t")
-        .replace("\\012", "\n").replace("\\134", "\\")
 }
 
 #[cfg(test)]
