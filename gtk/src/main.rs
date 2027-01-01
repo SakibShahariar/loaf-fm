@@ -3206,7 +3206,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     let is_epub = extension == "epub";
     let is_office = is_office_preview_extension(&extension);
     let is_markdown = matches!(extension.as_str(), "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "rmd" | "qmd");
-    let is_gif = extension == "gif";
+    let is_gif = extension == "gif" || mime == "image/gif";
     let is_audio = listing::is_audio_ext(&extension) || mime.starts_with("audio/");
     let is_video = !is_audio && !is_gif && (
         listing::is_video_file(path)
