@@ -5770,6 +5770,15 @@ fn show_rename_dialog(
     dialog.present();
 }
 
+fn valid_new_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+}
+
 fn show_create_file_dialog(
     parent: &impl IsA<gtk::Window>,
     nav: &Rc<RefCell<Navigation>>,
@@ -5805,13 +5814,7 @@ fn show_create_file_dialog(
         if response == gtk::ResponseType::Accept {
             let name = entry.text();
             let name = name.trim();
-            if name.is_empty()
-                || name == "."
-                || name == ".."
-                || name.contains('/')
-                || name.contains('\\')
-                || name.contains('\0')
-            {
+            if !valid_new_file_name(name) {
                 status.set_text("Enter a valid file name");
             } else {
                 let directory = nav.borrow().current.clone();
@@ -6893,6 +6896,16 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_file_name_validation_rejects_paths_and_special_components() {
+        for invalid in ["", ".", "..", "nested/file.txt", r"nested\\file.txt", "bad\\0name"] {
+            assert!(!valid_new_file_name(invalid), "accepted invalid name: {invalid:?}");
+        }
+        for valid in ["notes.txt", "name with spaces.md", "বাংলা.txt", ".hidden"] {
+            assert!(valid_new_file_name(valid), "rejected valid name: {valid:?}");
+        }
+    }
 
     #[test]
     fn parses_search_size_units_and_fractional_values() {
