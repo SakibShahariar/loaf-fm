@@ -7556,14 +7556,15 @@ fn show_properties_dialog(
                 let scroll = gtk::ScrolledWindow::builder().vexpand(true).child(&rows).build();
                 panel.append(&search); panel.append(&scroll); chooser.content_area().append(&panel);
                 let nav = nav.clone(); let list = list.clone(); let location = location.clone();
-                let status = status.clone(); let chooser_done = chooser.clone();
+                let status = status.clone(); let key_for_rows = key.clone();
+                let chooser_done = chooser.clone();
                 rows.connect_row_activated(move |_, row| {
                     let name = row.widget_name().to_string();
-                    match set_file_type_icon(&key, &name) {
+                    match set_file_type_icon(&key_for_rows, &name) {
                         Ok(()) => {
                             let current = nav.borrow().current.clone();
                             populate_files(&list, &current, &nav, &location, &status);
-                            status.set_text(&format!("Default {key} icon updated"));
+                            status.set_text(&format!("Default {key_for_rows} icon updated"));
                             chooser_done.close();
                         }
                         Err(error) => status.set_text(&format!("Could not set type icon: {error}")),
