@@ -51,6 +51,7 @@ struct Navigation {
     monitor_refresh_pending: Rc<Cell<bool>>,
     recursive_search_active: bool,
     trash_mode: bool,
+    trash_action: Option<gtk::Button>,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -201,6 +202,11 @@ fn build_ui(app: &adw::Application) {
     let new_folder_button = gtk::Button::with_label("New Folder");
     new_folder_button.set_tooltip_text(Some("Create a folder in the current location (Ctrl+Shift+N)"));
     toolbar.append(&new_folder_button);
+    let empty_trash_button = gtk::Button::with_label("Empty Trash…");
+    empty_trash_button.set_tooltip_text(Some("Permanently delete every item in Trash"));
+    empty_trash_button.set_visible(false);
+    toolbar.append(&empty_trash_button);
+    navigation.borrow_mut().trash_action = Some(empty_trash_button.clone());
     let split_toggle = gtk::ToggleButton::with_label("Split");
     split_toggle.set_tooltip_text(Some("Show or hide the independent second pane"));
     toolbar.append(&split_toggle);
@@ -415,6 +421,71 @@ fn build_ui(app: &adw::Application) {
         sidebar_trash_button.connect_clicked(move |_| {
             nav.borrow_mut().current = loaf_core::trash::home_trash();
             populate_trash(&list, &nav, &location, &status_label);
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location = location.clone();
+        let status_label = status.clone();
+        let parent = window.downgrade();
+        empty_trash_button.connect_clicked(move |_| {
+            let (Some(parent), true) = (parent.upgrade(), nav.borrow().trash_mode) else {
+                status_label.set_text("Open Trash before emptying it");
+                return;
+            };
+            let dialog = gtk::Dialog::builder()
+                .transient_for(&parent)
+                .modal(true)
+                .title("Empty Trash?")
+                .build();
+            dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+            dialog.add_button("Delete Permanently", gtk::ResponseType::Accept);
+            let message = gtk::Label::new(Some("All items in Trash will be permanently deleted. This cannot be undone."));
+            message.set_wrap(true);
+            message.set_margin_top(16);
+            message.set_margin_bottom(16);
+            message.set_margin_start(18);
+            message.set_margin_end(18);
+            dialog.content_area().append(&message);
+            let nav = nav.clone();
+            let list = list.clone();
+            let location = location.clone();
+            let status = status_label.clone();
+            dialog.connect_response(move |dialog, response| {
+                dialog.close();
+                if response != gtk::ResponseType::Accept {
+                    return;
+                }
+                status.set_text("Emptying Trash…");
+                let (sender, receiver) = std::sync::mpsc::channel::<Result<(), String>>();
+                std::thread::spawn(move || {
+                    let _ = sender.send(loaf_core::trash::empty_all().map_err(|error| error.to_string()));
+                });
+                let nav = nav.clone();
+                let list = list.clone();
+                let location = location.clone();
+                let status = status.clone();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(())) => {
+                            populate_trash(&list, &nav, &location, &status);
+                            status.set_text("Trash emptied");
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => {
+                            status.set_text(&format!("Could not empty Trash: {error}"));
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            status.set_text("Empty Trash operation stopped unexpectedly");
+                            gtk::glib::ControlFlow::Break
+                        }
+                    }
+                });
+            });
+            dialog.present();
         });
     }
     {
@@ -2518,6 +2589,7 @@ fn update_navigation_buttons(
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     let mut state = nav.borrow_mut();
     state.trash_mode = false;
+    if let Some(button) = state.trash_action.as_ref() { button.set_visible(false); }
     if state.tabs.is_empty() {
         state.tabs.push(path.to_path_buf());
         state.tab_back.push(Vec::new());
@@ -2581,6 +2653,7 @@ fn populate_trash(
     {
         let mut state = nav.borrow_mut();
         state.trash_mode = true;
+        if let Some(button) = state.trash_action.as_ref() { button.set_visible(true); }
         state.recursive_search_active = false;
         state.directory_monitor = None;
         state.view.set_filter("");
