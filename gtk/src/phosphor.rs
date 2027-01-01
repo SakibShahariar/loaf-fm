@@ -33,9 +33,15 @@ pub fn font_family(weight: &str) -> Option<&'static str> {
 }
 
 pub fn font_paths() -> Vec<PathBuf> {
-    let root = std::env::var_os("LOAF_GTK_ASSET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+    let root = std::env::var_os("LOAF_GTK_ASSET_DIR").map(PathBuf::from).or_else(|| {
+        let executable = std::env::current_exe().ok()?;
+        let directory = executable.parent()?;
+        [
+            directory.join("../share/loaf-gtk/assets"),
+            directory.join("assets"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"),
+        ].into_iter().find(|candidate| candidate.join("fonts/Phosphor.ttf").is_file())
+    }).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
     WEIGHTS.iter().filter_map(|weight| {
         let file = match *weight {
             "regular" => "Phosphor.ttf",
@@ -56,6 +62,7 @@ pub fn register_fonts() -> usize {
     use std::sync::atomic::{AtomicBool, Ordering};
     static REGISTERED: AtomicBool = AtomicBool::new(false);
     if REGISTERED.swap(true, Ordering::AcqRel) { return 0; }
+    if unsafe { FcInit() } == 0 { return 0; }
     let config = unsafe { FcConfigGetCurrent() };
     if config.is_null() { return 0; }
     let mut count = 0;
@@ -75,6 +82,7 @@ pub fn register_fonts() -> usize { 0 }
 #[cfg(unix)]
 #[link(name = "fontconfig")]
 unsafe extern "C" {
+    fn FcInit() -> i32;
     fn FcConfigGetCurrent() -> *mut std::ffi::c_void;
     fn FcConfigAppFontAddFile(config: *mut std::ffi::c_void, file: *const u8) -> i32;
     fn FcConfigBuildFonts(config: *mut std::ffi::c_void) -> i32;
