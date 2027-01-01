@@ -46,3 +46,6 @@ pub mod zip;
 
 #[path = "epub.rs"]
 pub mod epub;
+
+#[path = "office/mod.rs"]
+pub mod office;
