@@ -6,17 +6,19 @@ boundaries are established.
 
 ## Build
 
+GTK 4.10 or newer is required for the inline media widgets. Poppler (`pdfinfo` and `pdftoppm`) enables PDF previews; LibreOffice (`soffice`) is optional and enables office-document previews.
+
 On Fedora:
 
 ```bash
-sudo dnf install gtk4-devel libadwaita-devel
+sudo dnf install gtk4-devel libadwaita-devel poppler-utils libreoffice
 cargo run --manifest-path gtk/Cargo.toml
 ```
 
 On Debian/Ubuntu:
 
 ```bash
-sudo apt install libgtk-4-dev libadwaita-1-dev
+sudo apt install libgtk-4-dev libadwaita-1-dev poppler-utils libreoffice
 cargo run --manifest-path gtk/Cargo.toml
 ```
 
