@@ -54,6 +54,58 @@ struct Navigation {
     trash_action: Option<gtk::Button>,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct SavedSearch {
+    name: String,
+    query: String,
+    show_hidden: bool,
+    contents: bool,
+    kind: u32,
+    min_size: String,
+    max_size: String,
+    after_date: String,
+    before_date: String,
+    case_sensitive: bool,
+    regex: bool,
+}
+
+fn saved_searches_path() -> PathBuf {
+    loaf_core::util::config_home().join("loaf-gtk/saved-searches.json")
+}
+
+fn load_saved_searches() -> Vec<SavedSearch> {
+    std::fs::read(saved_searches_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<SavedSearch>>(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn persist_saved_searches(searches: &[SavedSearch]) -> std::io::Result<()> {
+    let path = saved_searches_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let data = serde_json::to_vec_pretty(searches)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    loaf_core::util::write_atomic(&path, &data)
+}
+
+fn save_search(search: SavedSearch) -> std::io::Result<()> {
+    let mut searches = load_saved_searches();
+    searches.retain(|item| !item.name.eq_ignore_ascii_case(&search.name));
+    searches.push(search);
+    if searches.len() > 100 {
+        searches.drain(..searches.len() - 100);
+    }
+    persist_saved_searches(&searches)
+}
+
+fn delete_saved_search(name: &str) -> std::io::Result<()> {
+    let mut searches = load_saved_searches();
+    searches.retain(|item| item.name != name);
+    persist_saved_searches(&searches)
+}
+
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
@@ -4680,6 +4732,107 @@ fn entry_path(current: &Path, stored: &str) -> PathBuf {
     } else {
         current.join(path)
     }
+}
+
+fn build_saved_search_menu(on_apply: Rc<dyn Fn(SavedSearch)>) -> gtk::Button {
+    let button = gtk::Button::with_label("Saved Searches");
+    button.set_tooltip_text(Some("Open or delete a saved search"));
+    let popover = gtk::Popover::new();
+    let panel = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    panel.set_margin_top(8);
+    panel.set_margin_bottom(8);
+    panel.set_margin_start(8);
+    panel.set_margin_end(8);
+    popover.set_child(Some(&panel));
+    popover.set_parent(&button);
+    let popover_ref = popover.clone();
+    button.connect_clicked(move |_| {
+        while let Some(child) = panel.first_child() {
+            panel.remove(&child);
+        }
+        let saved = load_saved_searches();
+        if saved.is_empty() {
+            let empty = gtk::Label::new(Some("No saved searches yet"));
+            empty.add_css_class("dim-label");
+            panel.append(&empty);
+        } else {
+            for search in saved {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                let apply = gtk::Button::with_label(&search.name);
+                apply.set_hexpand(true);
+                apply.set_halign(gtk::Align::Fill);
+                apply.add_css_class("flat");
+                let delete = gtk::Button::with_label("×");
+                delete.set_tooltip_text(Some("Delete saved search"));
+                delete.add_css_class("flat");
+                let callback = on_apply.clone();
+                let search_for_apply = search.clone();
+                let popover_for_apply = popover_ref.clone();
+                apply.connect_clicked(move |_| {
+                    callback(search_for_apply.clone());
+                    popover_for_apply.popdown();
+                });
+                let name = search.name.clone();
+                let popover_for_delete = popover_ref.clone();
+                delete.connect_clicked(move |_| {
+                    if let Err(error) = delete_saved_search(&name) {
+                        eprintln!("Could not delete saved search: {error}");
+                    }
+                    popover_for_delete.popdown();
+                });
+                row.append(&apply);
+                row.append(&delete);
+                panel.append(&row);
+            }
+        }
+        popover_ref.popup();
+    });
+    button
+}
+
+fn show_save_search_dialog(
+    parent: &gtk::Window,
+    search: SavedSearch,
+    status: &gtk::Label,
+) {
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Save Search")
+        .default_width(400)
+        .build();
+    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+    dialog.add_button("Save", gtk::ResponseType::Accept);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(14);
+    content.set_margin_bottom(14);
+    content.set_margin_start(16);
+    content.set_margin_end(16);
+    content.append(&gtk::Label::new(Some("Name this search so you can reuse its query and filters.")));
+    let name = gtk::Entry::builder()
+        .placeholder_text("Search name")
+        .text(&search.name)
+        .build();
+    content.append(&name);
+    dialog.content_area().append(&content);
+    let status = status.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let name_text = name.text().trim().to_string();
+            if name_text.is_empty() {
+                status.set_text("Enter a name for the saved search");
+                return;
+            }
+            let mut search = search.clone();
+            search.name = name_text;
+            match save_search(search) {
+                Ok(()) => status.set_text("Search saved"),
+                Err(error) => status.set_text(&format!("Could not save search: {error}")),
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
 }
 
 fn build_search_options() -> (
