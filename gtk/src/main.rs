@@ -6406,11 +6406,17 @@ fn show_properties_dialog(
         if meta.is_file() {
             facts.push(format!("Size: {} ({})", format_size(meta.len()), meta.len()));
         }
-        if let Ok(modified) = meta.modified() {
-            if let Ok(age) = modified.duration_since(std::time::UNIX_EPOCH) {
-                if let Ok(date) = gtk::glib::DateTime::from_unix_local(age.as_secs() as i64) {
-                    if let Ok(formatted) = date.format("%x %H:%M:%S") {
-                        facts.push(format!("Modified: {formatted}"));
+        for (label, timestamp) in [
+            ("Created", meta.created()),
+            ("Modified", meta.modified()),
+            ("Opened", meta.accessed()),
+        ] {
+            if let Ok(timestamp) = timestamp {
+                if let Ok(age) = timestamp.duration_since(std::time::UNIX_EPOCH) {
+                    if let Ok(date) = gtk::glib::DateTime::from_unix_local(age.as_secs() as i64) {
+                        if let Ok(formatted) = date.format("%x %H:%M:%S") {
+                            facts.push(format!("{label}: {formatted}"));
+                        }
                     }
                 }
             }
