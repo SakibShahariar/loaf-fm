@@ -599,11 +599,28 @@ pub fn move_path(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> {
     if mon.cancelled() {
         return Err(cancelled_move_cleanup(src, dst));
     }
-    sync_filesystem(dst)?;
+    if let Err(error) = sync_filesystem(dst) {
+        return match remove_tree(dst) {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(io::Error::new(
+                error.kind(),
+                format!(
+                    "could not sync copied destination {}; original source {} was retained; could not remove the unsynced copy: {}",
+                    dst.display(), src.display(), cleanup
+                ),
+            )),
+        };
+    }
     if mon.cancelled() {
         return Err(cancelled_move_cleanup(src, dst));
     }
-    remove_tree(src)
+    remove_tree(src).map_err(|error| io::Error::new(
+        error.kind(),
+        format!(
+            "copied {} to {}, but could not completely remove the original source: {}",
+            src.display(), dst.display(), error
+        ),
+    ))
 }
 
 /// Remove the completed destination copy when a cross-device move is cancelled.
