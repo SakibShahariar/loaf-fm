@@ -3452,6 +3452,34 @@ fn append_office_preview(body: &gtk::Box, path: &Path) {
     });
 }
 
+fn read_audio_tags(path: &Path) -> (String, String, String) {
+    let output = std::process::Command::new("ffprobe")
+        .args([
+            "-v", "error", "-show_entries", "format_tags=title,artist,album",
+            "-of", "json",
+        ])
+        .arg(path)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output();
+    let Ok(output) = output else { return (String::new(), String::new(), String::new()) };
+    if !output.status.success() {
+        return (String::new(), String::new(), String::new());
+    }
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let tags = &value["format"]["tags"];
+    let get = |wanted: &str| {
+        tags.as_object()
+            .and_then(|object| object.iter().find(|(key, _)| key.eq_ignore_ascii_case(wanted)))
+            .and_then(|(_, value)| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("")
+            .to_string()
+    };
+    (get("title"), get("artist"), get("album"))
+}
+
 fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bool) {
     let file = gtk::gio::File::for_path(path);
     if is_audio {
@@ -3468,12 +3496,43 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
         title.add_css_class("title-2");
         title.set_wrap(true);
         title.set_justify(gtk::Justification::Center);
+        let artist = gtk::Label::new(None);
+        artist.add_css_class("dim-label");
+        artist.set_visible(false);
+        let album = gtk::Label::new(None);
+        album.add_css_class("dim-label");
+        album.set_visible(false);
         let controls = gtk::MediaControls::new(Some(&media));
         controls.set_hexpand(true);
         body.set_valign(gtk::Align::Center);
         body.append(&artwork);
         body.append(&title);
+        body.append(&artist);
+        body.append(&album);
         body.append(&controls);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let metadata_path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = sender.send(read_audio_tags(&metadata_path));
+        });
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
+            match receiver.try_recv() {
+                Ok((tag_title, tag_artist, tag_album)) => {
+                    if !tag_title.is_empty() { title.set_text(&tag_title); }
+                    if !tag_artist.is_empty() {
+                        artist.set_text(&tag_artist);
+                        artist.set_visible(true);
+                    }
+                    if !tag_album.is_empty() {
+                        album.set_text(&tag_album);
+                        album.set_visible(true);
+                    }
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
+            }
+        });
     } else {
         let video = gtk::Video::for_file(Some(&file));
         video.set_autoplay(true);
