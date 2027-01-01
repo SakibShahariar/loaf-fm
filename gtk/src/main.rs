@@ -3518,6 +3518,10 @@ fn render_files(
         properties_button.add_css_class("flat");
         properties_button.set_visible(!nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&properties_button);
+        let browse_archive_button = gtk::Button::with_label("Browse Archive");
+        browse_archive_button.add_css_class("flat");
+        browse_archive_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(&target));
+        menu.append(&browse_archive_button);
         let open_with_button = gtk::Button::with_label("Open With…");
         open_with_button.add_css_class("flat");
         open_with_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://") && target.is_file());
@@ -3589,6 +3593,20 @@ fn render_files(
         let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
         let location_ref = location.clone();
         let status_ref = status.clone();
+
+        let browse_target = target.clone();
+        let browse_nav = nav_weak.clone();
+        let browse_list = list_weak.clone();
+        let browse_location = location_ref.clone();
+        let browse_status = status_ref.clone();
+        browse_archive_button.connect_clicked(move |_| {
+            if let (Some(nav), Some(list)) = (browse_nav.upgrade(), browse_list.upgrade()) {
+                let archive_root = archive_root_uri(&browse_target);
+                navigate(&nav, &archive_root, true);
+                browse_location.set_text(&archive_root.to_string_lossy());
+                populate_files(&list, &archive_root, &nav, &browse_location, &browse_status);
+            }
+        });
 
         let properties_target = target.clone();
         let properties_window = window_weak.clone();
@@ -3970,6 +3988,8 @@ fn attach_grid_actions(
     menu.set_margin_end(6);
     let properties_button = gtk::Button::with_label("Properties…");
     properties_button.set_visible(!nav.borrow().current.to_string_lossy().starts_with("archive://"));
+    let browse_archive_button = gtk::Button::with_label("Browse Archive");
+    browse_archive_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let open_with_button = gtk::Button::with_label("Open With…");
     open_with_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://") && path.is_file());
     let extract_here_button = gtk::Button::with_label("Extract Here");
@@ -3984,7 +4004,7 @@ fn attach_grid_actions(
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -4028,6 +4048,20 @@ fn attach_grid_actions(
     let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
     let location_ref = location.clone();
     let status_ref = status.clone();
+
+    let browse_target = path.to_path_buf();
+    let browse_nav = nav_weak.clone();
+    let browse_list = list_weak.clone();
+    let browse_location = location_ref.clone();
+    let browse_status = status_ref.clone();
+    browse_archive_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (browse_nav.upgrade(), browse_list.upgrade()) {
+            let archive_root = archive_root_uri(&browse_target);
+            navigate(&nav, &archive_root, true);
+            browse_location.set_text(&archive_root.to_string_lossy());
+            populate_files(&list, &archive_root, &nav, &browse_location, &browse_status);
+        }
+    });
 
     let properties_target = target.clone();
     let properties_window = window_weak.clone();
