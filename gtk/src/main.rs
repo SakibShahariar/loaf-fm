@@ -3592,6 +3592,94 @@ fn epub_html_attribute(tag: &str, name: &str) -> Option<String> {
     None
 }
 
+fn decode_epub_path(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
+                decoded.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path) {
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0usize;
+    loop {
+        let Some(relative) = lower[cursor..].find("<img") else {
+            let tail = &html[cursor..];
+            if !tail.trim().is_empty() {
+                let label = gtk::Label::new(None);
+                label.set_markup(&epub_html_to_pango(tail));
+                label.set_xalign(0.0);
+                label.set_wrap(true);
+                label.set_selectable(true);
+                label.set_hexpand(true);
+                parent.append(&label);
+            }
+            break;
+        };
+        let start = cursor + relative;
+        let text = &html[cursor..start];
+        if !text.trim().is_empty() {
+            let label = gtk::Label::new(None);
+            label.set_markup(&epub_html_to_pango(text));
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            label.set_selectable(true);
+            label.set_hexpand(true);
+            parent.append(&label);
+        }
+        let Some(end_rel) = html[start..].find('>') else { break };
+        let end = start + end_rel + 1;
+        let tag = &html[start + 1..end - 1];
+        let alt = epub_html_attribute(tag, "alt").unwrap_or_else(|| "Book illustration".into());
+        let source = epub_html_attribute(tag, "src").unwrap_or_default();
+        if source.starts_with("http://") || source.starts_with("https://") {
+            let link = gtk::LinkButton::with_label(&source, &format!("Open image: {alt}"));
+            link.set_halign(gtk::Align::Start);
+            parent.append(&link);
+        } else if !source.is_empty() && !source.starts_with('/') && !source.starts_with("data:") {
+            let relative_path = decode_epub_path(source.split('#').next().unwrap_or(&source));
+            let candidate = chapter_path.parent().unwrap_or(Path::new("/")).join(relative_path);
+            let extraction_root = chapter_path.ancestors().find(|ancestor| ancestor.join("META-INF").is_dir());
+            let safe_image = candidate.canonicalize().ok().filter(|image| {
+                image.is_file() && extraction_root.and_then(|root| root.canonicalize().ok())
+                    .is_some_and(|root| image.starts_with(root))
+            });
+            if let Some(image_path) = safe_image {
+                let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(image_path));
+                picture.set_can_shrink(true);
+                picture.set_keep_aspect_ratio(true);
+                picture.set_hexpand(true);
+                picture.set_halign(gtk::Align::Fill);
+                picture.set_margin_top(8);
+                picture.set_margin_bottom(8);
+                parent.append(&picture);
+            } else {
+                let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt}]")));
+                label.add_css_class("dim-label");
+                label.set_xalign(0.0);
+                parent.append(&label);
+            }
+        } else {
+            let label = gtk::Label::new(Some(&format!("[Image: {alt}]")));
+            label.add_css_class("dim-label");
+            label.set_xalign(0.0);
+            parent.append(&label);
+        }
+        cursor = end;
+    }
+}
+
 fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_core::epub::Chapter) {
     heading.set_text(if chapter.title.is_empty() { "Untitled chapter" } else { &chapter.title });
     while let Some(child) = content.first_child() {
@@ -3612,22 +3700,16 @@ fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_c
         match receiver.try_recv() {
             Ok((html, path)) => {
                 content.remove(&status);
-                let markup = epub_html_to_pango(&html);
-                let label = gtk::Label::new(None);
-                label.set_markup(&markup);
-                label.set_xalign(0.0);
-                label.set_yalign(0.0);
-                label.set_wrap(true);
-                label.set_selectable(true);
-                label.set_hexpand(true);
-                label.set_margin_top(12);
-                label.set_margin_bottom(24);
-                label.set_margin_start(18);
-                label.set_margin_end(18);
+                let chapter_content = gtk::Box::new(gtk::Orientation::Vertical, 14);
+                chapter_content.set_margin_top(12);
+                chapter_content.set_margin_bottom(24);
+                chapter_content.set_margin_start(18);
+                chapter_content.set_margin_end(18);
+                append_epub_html_widgets(&chapter_content, &html, &path);
                 let scroll = gtk::ScrolledWindow::builder()
                     .hexpand(true)
                     .vexpand(true)
-                    .child(&label)
+                    .child(&chapter_content)
                     .build();
                 scroll.set_tooltip_text(Some(&format!("Chapter source: {}", path.display())));
                 content.append(&scroll);
