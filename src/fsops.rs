@@ -380,7 +380,7 @@ fn ignore_unsupported_perm(path: &Path, res: io::Result<()>) -> io::Result<()> {
     }
 }
 
-fn copy_file(src: &Path, dst: &Path, meta: &fs::Metadata, mon: &dyn Monitor) -> io::Result<()> {
+fn copy_file(src: &Path, dst: &Path, meta: &fs::Metadata, mon: &dyn Monitor, is_root: bool, root_created: &mut bool) -> io::Result<()> {
     let mut input = fs::File::open(src)?;
     // create_new: never clobber something that appeared in the meantime.
     let mut output = fs::OpenOptions::new()
@@ -388,6 +388,7 @@ fn copy_file(src: &Path, dst: &Path, meta: &fs::Metadata, mon: &dyn Monitor) -> 
         .create_new(true)
         .mode(0o600)
         .open(dst)?;
+    if is_root { *root_created = true; }
     let result = copy_data(&mut input, &mut output, src, mon).and_then(|_| {
         ignore_unsupported_perm(
             dst,
@@ -396,10 +397,6 @@ fn copy_file(src: &Path, dst: &Path, meta: &fs::Metadata, mon: &dyn Monitor) -> 
         let _ = set_times(output.as_raw_fd(), meta);
         Ok(())
     });
-    if result.is_err() {
-        drop(output);
-        let _ = fs::remove_file(dst);
-    }
     result
 }
 
@@ -484,8 +481,7 @@ fn copy_tree_inner(src: &Path, dst: &Path, mon: &dyn Monitor, is_root: bool, roo
         let _ = set_path_times(dst, &meta);
         mon.advance(0, src);
     } else if ft.is_file() {
-        copy_file(src, dst, &meta, mon)?;
-        if is_root { *root_created = true; }
+        copy_file(src, dst, &meta, mon, is_root, root_created)?;
     }
     Ok(())
 }
