@@ -3610,6 +3610,20 @@ fn decode_epub_path(value: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
+fn resolve_epub_image_path(chapter_path: &Path, source: &str) -> Option<PathBuf> {
+    if source.is_empty() || source.starts_with('/') || source.starts_with("data:")
+        || source.starts_with("http://") || source.starts_with("https://")
+    {
+        return None;
+    }
+    let relative = decode_epub_path(source.split('#').next().unwrap_or(source));
+    let candidate = chapter_path.parent()?.join(relative);
+    let root = chapter_path.ancestors().find(|ancestor| ancestor.join("META-INF").is_dir())?;
+    let root = root.canonicalize().ok()?;
+    let image = candidate.canonicalize().ok()?;
+    (image.is_file() && image.starts_with(root)).then_some(image)
+}
+
 fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path) {
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
@@ -3647,15 +3661,8 @@ fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path) 
             let link = gtk::LinkButton::with_label(&source, &format!("Open image: {alt}"));
             link.set_halign(gtk::Align::Start);
             parent.append(&link);
-        } else if !source.is_empty() && !source.starts_with('/') && !source.starts_with("data:") {
-            let relative_path = decode_epub_path(source.split('#').next().unwrap_or(&source));
-            let candidate = chapter_path.parent().unwrap_or(Path::new("/")).join(relative_path);
-            let extraction_root = chapter_path.ancestors().find(|ancestor| ancestor.join("META-INF").is_dir());
-            let safe_image = candidate.canonicalize().ok().filter(|image| {
-                image.is_file() && extraction_root.and_then(|root| root.canonicalize().ok())
-                    .is_some_and(|root| image.starts_with(root))
-            });
-            if let Some(image_path) = safe_image {
+        } else if let Some(image_path) = resolve_epub_image_path(chapter_path, &source) {
+            {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(image_path));
                 picture.set_can_shrink(true);
                 picture.set_keep_aspect_ratio(true);
@@ -11837,6 +11844,29 @@ mod tests {
             Some("cover image.jpg")
         );
     }
+
+        #[test]
+    fn epub_image_resolution_stays_inside_extracted_book() {
+        let root = std::env::temp_dir().join(format!("loaf-epub-safe-{}", std::process::id()));
+        let book = root.join("book");
+        let text = book.join("OEBPS/text");
+        let images = book.join("OEBPS/images");
+        std::fs::create_dir_all(book.join("META-INF")).unwrap();
+        std::fs::create_dir_all(&text).unwrap();
+        std::fs::create_dir_all(&images).unwrap();
+        std::fs::write(text.join("chapter.xhtml"), "<body/>").unwrap();
+        std::fs::write(images.join("cover.jpg"), b"image").unwrap();
+        std::fs::write(root.join("escape.jpg"), b"outside").unwrap();
+        let chapter = text.join("chapter.xhtml");
+        assert_eq!(
+            resolve_epub_image_path(&chapter, "../images/cover.jpg"),
+            Some(images.join("cover.jpg").canonicalize().unwrap())
+        );
+        assert!(resolve_epub_image_path(&chapter, "../../../escape.jpg").is_none());
+        assert!(resolve_epub_image_path(&chapter, "https://example.com/cover.jpg").is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
 
 
     #[test]
