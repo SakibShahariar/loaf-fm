@@ -7199,16 +7199,14 @@ fn show_properties_dialog(
                 use gtk::gio::prelude::FileExt;
                 let file = gtk::gio::File::for_path(&path);
                 let result = file.query_filesystem_info(
-                    "filesystem::size,filesystem::free,filesystem::type,filesystem::readonly,filesystem::remote",
+                    "filesystem::size,filesystem::free,filesystem::type",
                     None::<&gtk::gio::Cancellable>,
                 ).map(|info| {
                     let total = info.attribute_uint64("filesystem::size");
                     let free = info.attribute_uint64("filesystem::free");
                     let fs_type = info.attribute_string("filesystem::type")
                         .map(|value| value.to_string()).unwrap_or_else(|| "Unknown".into());
-                    let read_only = info.attribute_boolean("filesystem::readonly");
-                    let remote = info.attribute_boolean("filesystem::remote");
-                    (total, free, fs_type, read_only, remote)
+                    (total, free, fs_type)
                 }).map_err(|error| error.to_string());
                 let _ = sender.send(result);
             });
@@ -7217,15 +7215,13 @@ fn show_properties_dialog(
             let button = button.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 match receiver.try_recv() {
-                    Ok(Ok((total, free, fs_type, read_only, remote))) if total > 0 => {
+                    Ok(Ok((total, free, fs_type))) if total > 0 => {
                         let used = total.saturating_sub(free);
                         let fraction = (used as f64 / total as f64).clamp(0.0, 1.0);
                         usage.set_fraction(fraction);
                         usage.set_text(Some(&format!("{:.1}% used", fraction * 100.0)));
                         output.set_text(&format!(
-                            "Filesystem: {fs_type} · {} · {}\nUsed: {} · Free: {} · Total: {}",
-                            if read_only { "Read-only" } else { "Writable" },
-                            if remote { "Remote" } else { "Local" },
+                            "Filesystem: {fs_type}\nUsed: {} · Free: {} · Total: {}",
                             format_size(used), format_size(free), format_size(total)
                         ));
                         button.set_sensitive(true);
@@ -7329,7 +7325,7 @@ fn show_properties_dialog(
         use gtk::gio::prelude::FileExt;
         let permission_info = gtk::gio::File::for_path(path)
             .query_info(
-                "owner::user,owner::group,access::can-read,access::can-write",
+                "owner::user,owner::group",
                 gtk::gio::FileQueryInfoFlags::NONE,
                 None::<&gtk::gio::Cancellable>,
             ).ok();
@@ -7349,16 +7345,7 @@ fn show_properties_dialog(
             ownership.set_wrap(true);
             ownership.add_css_class("dim-label");
             permissions_page.append(&ownership);
-            let readable = permission_info.as_ref().is_some_and(|info| info.attribute_boolean("access::can-read"));
-            let writable = permission_info.as_ref().is_some_and(|info| info.attribute_boolean("access::can-write"));
-            let access = if readable && writable { "Read and write" }
-                else if readable { "Read only" }
-                else if writable { "Write only" }
-                else { "No access" };
-            let access_label = gtk::Label::new(Some(&format!("Your access: {access}")));
-            access_label.set_xalign(0.0);
-            access_label.add_css_class("dim-label");
-            permissions_page.append(&access_label);
+
         }
         let permission_grid = gtk::Grid::new();
         permission_grid.set_column_spacing(14);
