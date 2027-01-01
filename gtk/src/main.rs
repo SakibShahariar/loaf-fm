@@ -1860,9 +1860,16 @@ fn build_ui(app: &adw::Application) {
                 return gtk::glib::Propagation::Stop;
             }
             if key == gtk::gdk::Key::Delete && !editing_text {
-                let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
-                if let Some(target) = target {
-                    trash_selected(&target, &nav, &list, &entry, &status_label);
+                let (in_trash, selected) = {
+                    let state = nav.borrow();
+                    (state.trash_mode, state.view.selected_paths().iter().cloned().collect::<Vec<_>>())
+                };
+                if in_trash {
+                    if let Some(parent) = parent_window.upgrade() {
+                        show_permanent_delete_dialog(parent.upcast_ref(), selected, &nav, &list, &entry, &status_label);
+                    }
+                } else if let Some(target) = selected.first() {
+                    trash_selected(target, &nav, &list, &entry, &status_label);
                 }
                 // Never fall through to the window shortcut handler: it
                 // would otherwise act on the primary pane's selection.
@@ -2647,9 +2654,17 @@ fn build_ui(app: &adw::Application) {
                     .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
                     .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
             {
-                let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
-                if let Some(target) = target {
-                    trash_selected(&target, &nav, &list, &location_entry, &status_label);
+                let (in_trash, selected) = {
+                    let state = nav.borrow();
+                    (state.trash_mode, state.view.selected_paths().iter().cloned().collect::<Vec<_>>())
+                };
+                if in_trash {
+                    if let Some(parent) = parent_window.upgrade() {
+                        show_permanent_delete_dialog(parent.upcast_ref(), selected, &nav, &list, &location_entry, &status_label);
+                    }
+                    gtk::glib::Propagation::Stop
+                } else if let Some(target) = selected.first() {
+                    trash_selected(target, &nav, &list, &location_entry, &status_label);
                     gtk::glib::Propagation::Stop
                 } else {
                     gtk::glib::Propagation::Proceed
