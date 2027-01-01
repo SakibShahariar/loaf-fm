@@ -6199,8 +6199,17 @@ fn file_type_icon_key(path: &Path, is_dir: bool) -> Option<String> {
         "ods" | "xls" | "xlsx" | "csv" => "spreadsheet",
         "odp" | "ppt" | "pptx" => "presentation",
         "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" | "zst" => "archive",
-        "rs" | "c" | "h" | "cpp" | "hpp" | "py" | "js" | "ts" | "jsx" | "tsx" | "qml" | "html" | "css" | "sh" | "toml" | "json" | "yaml" | "yml" | "xml" => "code",
-        "txt" | "md" | "markdown" | "log" => "text",
+        "rs" | "c" | "h" | "cpp" | "hpp" | "py" | "js" | "ts" | "jsx" | "tsx" | "qml" | "html" | "css" | "sh" | "toml" | "json" | "yaml" | "yml" | "xml" | "go" | "java" | "kt" | "swift" | "rb" | "php" | "sql" | "vue" | "svelte" => "code",
+        "txt" | "md" | "markdown" | "log" | "rst" | "nfo" => "text",
+        "ttf" | "otf" | "woff" | "woff2" | "pfb" | "pcf" | "bdf" => "font",
+        "epub" | "mobi" | "azw" | "azw3" | "fb2" | "djvu" => "ebook",
+        "db" | "sqlite" | "sqlite3" | "mdb" | "accdb" => "database",
+        "iso" | "img" | "dmg" | "vhd" | "vhdx" | "qcow2" => "disk-image",
+        "deb" | "rpm" | "pkg" | "apk" | "appimage" | "flatpak" => "package",
+        "srt" | "vtt" | "ass" | "ssa" | "sub" => "subtitle",
+        "psd" | "ai" | "xcf" | "sketch" | "fig" | "afdesign" => "design",
+        "blend" | "obj" | "stl" | "fbx" | "gltf" | "glb" | "3ds" => "3d",
+        "step" | "stp" | "dwg" | "dxf" | "iges" | "igs" => "cad",
         _ => return Some(format!("extension:{ext}")),
     };
     Some(group.into())
@@ -11133,6 +11142,10 @@ mod checksum_verification_tests {
         assert_eq!(file_type_icon_key(Path::new("/tmp/movie.mkv"), false).as_deref(), Some("video"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/book.pdf"), false).as_deref(), Some("pdf"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/source.rs"), false).as_deref(), Some("code"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/typeface.woff2"), false).as_deref(), Some("font"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/book.epub"), false).as_deref(), Some("ebook"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/captions.vtt"), false).as_deref(), Some("subtitle"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/disk.qcow2"), false).as_deref(), Some("disk-image"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/data.xyz"), false).as_deref(), Some("extension:xyz"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/folder"), true).as_deref(), Some("folder"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/README"), false), None);
