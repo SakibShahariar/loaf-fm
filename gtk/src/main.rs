@@ -7074,6 +7074,7 @@ fn show_properties_dialog(
     let (content_type, _) = gtk::gio::content_type_guess(Some(&path), None);
     let (sender, receiver) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
+        let media_metadata = collect_media_metadata(&path);
         let text = match std::fs::symlink_metadata(&path) {
             Ok(metadata) => {
                 let kind = if metadata.file_type().is_symlink() {
@@ -7133,6 +7134,17 @@ fn show_properties_dialog(
                         Ok(target) => lines.push(format!("Link target: {}", target.display())),
                         Err(error) => lines.push(format!("Link target: unavailable ({error})")),
                     }
+                }
+                for (category, rows) in &media_metadata {
+                    lines.push(String::new());
+                    lines.push(category.to_string());
+                    for (label, value) in rows {
+                        lines.push(format!("{label}: {value}"));
+                    }
+                }
+                if media_metadata.is_empty() {
+                    lines.push(String::new());
+                    lines.push("No additional media or document metadata was found.".into());
                 }
                 lines.join("\n")
             }
