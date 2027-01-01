@@ -4184,6 +4184,167 @@ fn apply_permissions(path: &Path, mode: u32, recursive: bool) -> Result<(usize, 
     }
 }
 
+fn show_archive_password_dialog(
+    parent: &gtk::Window,
+    archive_path: PathBuf,
+    into_subfolder: bool,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Archive Password")
+        .build();
+    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+    dialog.add_button("Extract", gtk::ResponseType::Accept);
+    let password = gtk::PasswordEntry::new();
+    password.set_show_peek_icon(true);
+    password.set_placeholder_text(Some("Password"));
+    dialog.content_area().append(&password);
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    let parent = parent.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let value = password.text().to_string();
+            if value.is_empty() {
+                status.set_text("Enter the archive password");
+                return;
+            }
+            dialog.close();
+            extract_archive_with_password(
+                &parent,
+                &archive_path,
+                into_subfolder,
+                &value,
+                &nav,
+                &list,
+                &location,
+                &status,
+            );
+        } else {
+            dialog.close();
+            status.set_text("Archive extraction cancelled");
+        }
+    });
+    dialog.present();
+}
+
+fn extract_archive(
+    parent: &gtk::Window,
+    archive_path: &Path,
+    into_subfolder: bool,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    extract_archive_with_password(parent, archive_path, into_subfolder, "", nav, list, location, status);
+}
+
+fn extract_archive_with_password(
+    parent: &gtk::Window,
+    archive_path: &Path,
+    into_subfolder: bool,
+    password: &str,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let archive_path = archive_path.to_path_buf();
+    let parent = parent.clone();
+    let password = password.to_string();
+    let destination = archive_path.parent().unwrap_or(Path::new("/")).to_path_buf();
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let progress = gtk::Dialog::builder()
+        .transient_for(&parent)
+        .modal(false)
+        .title("Extracting Archive…")
+        .default_width(360)
+        .build();
+    let message = gtk::Label::new(Some("Extracting files safely…"));
+    message.set_margin_top(16);
+    message.set_margin_bottom(16);
+    message.set_margin_start(16);
+    message.set_margin_end(16);
+    progress.content_area().append(&message);
+    progress.add_button("Cancel", gtk::ResponseType::Cancel);
+    let cancelled_for_response = cancelled.clone();
+    let message_for_response = message.clone();
+    progress.connect_response(move |_, response| {
+        if response == gtk::ResponseType::Cancel {
+            cancelled_for_response.store(true, std::sync::atomic::Ordering::Relaxed);
+            message_for_response.set_text("Cancelling extraction…");
+        }
+    });
+    progress.present();
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let cancelled_worker = cancelled.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(loaf_core::archive_ops::extract_safely(
+            &archive_path,
+            &destination,
+            into_subfolder,
+            &password,
+            &|| cancelled_worker.load(std::sync::atomic::Ordering::Relaxed),
+        ));
+    });
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+        match receiver.try_recv() {
+            Ok(Ok((created, failed))) => {
+                progress.close();
+                populate_files(&list, &destination, &nav, &location, &status);
+                if let Some(error) = failed {
+                    status.set_text(&format!("Extracted {} item(s), with errors: {error}", created.len()));
+                } else {
+                    status.set_text(&format!("Extracted {} item(s)", created.len()));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(loaf_core::archive::ArchiveError::NeedPassword)) => {
+                progress.close();
+                show_archive_password_dialog(
+                    &parent,
+                    archive_path.clone(),
+                    into_subfolder,
+                    &nav,
+                    &list,
+                    &location,
+                    &status,
+                );
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(loaf_core::archive::ArchiveError::Cancelled)) => {
+                progress.close();
+                status.set_text("Archive extraction cancelled");
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                progress.close();
+                status.set_text(&format!("Archive extraction failed: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                progress.close();
+                status.set_text("Archive extraction stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn show_open_with_dialog(
     parent: &gtk::Window,
     paths: &[PathBuf],
