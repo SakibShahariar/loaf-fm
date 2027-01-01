@@ -5910,11 +5910,27 @@ fn render_disk_usage_focus(
             label
         };
         name.set_hexpand(true);
+        name.set_tooltip_text(Some(if entry.omitted {
+            "Additional files grouped into this summary row"
+        } else if entry.has_error {
+            "Some contents could not be read"
+        } else if entry.is_dir {
+            "Open this directory in the cached allocation tree"
+        } else {
+            "File allocation details"
+        }));
         line.append(&name);
-        let size = gtk::Label::new(Some(&format!(
+        let mut detail = format!(
             "{} allocated · {} logical · {:.1}%",
             format_size(entry.allocated), format_size(entry.logical), entry.percent
-        )));
+        );
+        if entry.is_dir {
+            detail.push_str(&format!(" · {} files · {} folders", entry.files, entry.directories));
+        }
+        if entry.has_error {
+            detail.push_str(" · partial");
+        }
+        let size = gtk::Label::new(Some(&detail));
         size.add_css_class("dim-label");
         size.set_xalign(1.0);
         line.append(&size);
