@@ -3239,18 +3239,60 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         if text_file {
             match read_text_preview(path) {
                 Ok((contents, truncated)) => {
+                    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    toolbar.set_halign(gtk::Align::Center);
+                    let zoom_out = gtk::Button::with_label("−");
+                    let zoom_label = gtk::Label::new(Some("100%"));
+                    zoom_label.add_css_class("numeric");
+                    let zoom_in = gtk::Button::with_label("+");
+                    let zoom_reset = gtk::Button::with_label("Reset");
+                    toolbar.append(&zoom_out);
+                    toolbar.append(&zoom_label);
+                    toolbar.append(&zoom_in);
+                    toolbar.append(&zoom_reset);
                     let text = gtk::TextView::new();
                     text.set_editable(false);
                     text.set_cursor_visible(false);
                     text.set_monospace(true);
                     text.set_wrap_mode(gtk::WrapMode::WordChar);
+                    text.add_css_class("quicklook-text");
                     highlight_text_view(&text, &contents, preview_code_language(name));
+                    let css = gtk::CssProvider::new();
+                    css.load_from_data("textview.quicklook-text { font-size: 12pt; }");
+                    text.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
                     let scroll = gtk::ScrolledWindow::builder()
                         .hexpand(true)
                         .vexpand(true)
                         .child(&text)
                         .build();
+                    body.append(&toolbar);
                     body.append(&scroll);
+                    let scale = Rc::new(Cell::new(1.0f64));
+                    {
+                        let scale = scale.clone();
+                        let css = css.clone();
+                        let label = zoom_label.clone();
+                        zoom_out.connect_clicked(move |_| {
+                            scale.set((scale.get() - 0.1).max(0.5));
+                            css.load_from_data(&format!("textview.quicklook-text {{ font-size: {:.2}pt; }}", 12.0 * scale.get()));
+                            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+                        });
+                    }
+                    {
+                        let scale = scale.clone();
+                        let css = css.clone();
+                        let label = zoom_label.clone();
+                        zoom_in.connect_clicked(move |_| {
+                            scale.set((scale.get() + 0.1).min(3.0));
+                            css.load_from_data(&format!("textview.quicklook-text {{ font-size: {:.2}pt; }}", 12.0 * scale.get()));
+                            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+                        });
+                    }
+                    zoom_reset.connect_clicked(move |_| {
+                        scale.set(1.0);
+                        css.load_from_data("textview.quicklook-text { font-size: 12pt; }");
+                        zoom_label.set_text("100%");
+                    });
                     if truncated {
                         let note = gtk::Label::new(Some("Preview truncated after the first 256 KiB"));
                         note.add_css_class("dim-label");
