@@ -178,6 +178,9 @@ fn build_ui(app: &adw::Application) {
     let recursive_search_button = gtk::Button::with_label("Search Subfolders");
     recursive_search_button.set_tooltip_text(Some("Search this folder and its subfolders"));
     toolbar.append(&recursive_search_button);
+    let search_home_button = gtk::Button::with_label("Search Home");
+    search_home_button.set_tooltip_text(Some("Search your home folder and its subfolders"));
+    toolbar.append(&search_home_button);
     let search_contents = gtk::CheckButton::with_label("Search Contents");
     search_contents.set_tooltip_text(Some("Also search inside small text files"));
     toolbar.append(&search_contents);
@@ -496,6 +499,7 @@ fn build_ui(app: &adw::Application) {
                 hidden.is_active(),
                 contents.is_active(),
                 criteria,
+                None,
                 &nav,
                 &list,
                 &entry,
@@ -645,6 +649,9 @@ fn build_ui(app: &adw::Application) {
     let secondary_recursive_search = gtk::Button::with_label("Search Subfolders");
     secondary_recursive_search.set_tooltip_text(Some("Search the second pane folder and its subfolders"));
     secondary_toolbar.append(&secondary_recursive_search);
+    let secondary_search_home = gtk::Button::with_label("Search Home");
+    secondary_search_home.set_tooltip_text(Some("Search your home folder and its subfolders"));
+    secondary_toolbar.append(&secondary_search_home);
     let secondary_search_contents = gtk::CheckButton::with_label("Contents");
     secondary_search_contents.set_tooltip_text(Some("Also search inside small text files"));
     secondary_toolbar.append(&secondary_search_contents);
@@ -701,6 +708,58 @@ fn build_ui(app: &adw::Application) {
     secondary_list_scroll.set_child(Some(&secondary_list));
     let secondary_status = gtk::Label::new(Some("Second pane is ready"));
     {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        let query_entry = search.clone();
+        let hidden = show_hidden.clone();
+        let contents = search_contents.clone();
+        let kind = search_kind.clone();
+        let min_size = search_min_size.clone();
+        let max_size = search_max_size.clone();
+        let after_date = search_after.clone();
+        let before_date = search_before.clone();
+        let case_sensitive = search_case.clone();
+        let regex = search_regex.clone();
+        let home = home.clone();
+        search_home_button.connect_clicked(move |_| {
+            let query = query_entry.text().trim().to_string();
+            let criteria = search_criteria(&kind, &min_size, &max_size, &after_date, &before_date, &case_sensitive, &regex);
+            if query.is_empty() && !criteria.narrows() {
+                status_label.set_text("Enter a search term or choose a search filter");
+                return;
+            }
+            start_recursive_search(&query, hidden.is_active(), contents.is_active(), criteria, Some(home.clone()), &nav, &list, &entry, &status_label);
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let query_entry = secondary_search.clone();
+        let hidden = secondary_hidden.clone();
+        let contents = secondary_search_contents.clone();
+        let kind = secondary_search_kind.clone();
+        let min_size = secondary_search_min_size.clone();
+        let max_size = secondary_search_max_size.clone();
+        let after_date = secondary_search_after.clone();
+        let before_date = secondary_search_before.clone();
+        let case_sensitive = secondary_search_case.clone();
+        let regex = secondary_search_regex.clone();
+        let home = home.clone();
+        secondary_search_home.connect_clicked(move |_| {
+            let query = query_entry.text().trim().to_string();
+            let criteria = search_criteria(&kind, &min_size, &max_size, &after_date, &before_date, &case_sensitive, &regex);
+            if query.is_empty() && !criteria.narrows() {
+                status_label.set_text("Enter a search term or choose a search filter");
+                return;
+            }
+            start_recursive_search(&query, hidden.is_active(), contents.is_active(), criteria, Some(home.clone()), &nav, &list, &entry, &status_label);
+        });
+    }
+    {
         let nav = secondary_nav.clone();
         let list = secondary_list.clone();
         let entry = secondary_location.clone();
@@ -727,6 +786,7 @@ fn build_ui(app: &adw::Application) {
                 hidden.is_active(),
                 contents.is_active(),
                 criteria,
+                None,
                 &nav,
                 &list,
                 &entry,
@@ -4266,12 +4326,13 @@ fn start_recursive_search(
     show_hidden: bool,
     contents: bool,
     criteria: loaf_core::search::Criteria,
+    root_override: Option<PathBuf>,
     nav: &Rc<RefCell<Navigation>>,
     list: &gtk::ListBox,
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
-    let root = nav.borrow().current.clone();
+    let root = root_override.unwrap_or_else(|| nav.borrow().current.clone());
     // The recursive engine already applies the query, including content
     // matches whose filenames do not contain it. Do not apply the local
     // filename-only filter a second time to those results.
