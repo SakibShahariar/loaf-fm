@@ -5122,7 +5122,8 @@ fn run_archive_compress(
         match receiver.try_recv() {
             Ok(Ok(())) => {
                 progress.close();
-                let refresh_path = if nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://") { PathBuf::from("recent://") } else { directory.clone() };
+                let current = nav.borrow().current.clone();
+                let refresh_path = if current == Path::new("recent://") || current == Path::new("starred://") { current } else { directory.clone() };
                 populate_files(&list, &refresh_path, &nav, &location, &status);
                 status.set_text(&format!("Created {}", archive_path.file_name().unwrap_or_default().to_string_lossy()));
                 gtk::glib::ControlFlow::Break
@@ -5266,7 +5267,8 @@ fn extract_archive_with_password(
         match receiver.try_recv() {
             Ok(Ok((created, failed))) => {
                 progress.close();
-                let refresh_path = if nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://") { PathBuf::from("recent://") } else { destination.clone() };
+                let current = nav.borrow().current.clone();
+                let refresh_path = if current == Path::new("recent://") || current == Path::new("starred://") { current } else { destination.clone() };
                 populate_files(&list, &refresh_path, &nav, &location, &status);
                 if let Some(error) = failed {
                     status.set_text(&format!("Extracted {} item(s), with errors: {error}", created.len()));
