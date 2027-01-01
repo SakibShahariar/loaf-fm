@@ -2112,6 +2112,24 @@ fn build_ui(app: &adw::Application) {
     root.append(&tab_strip);
     root.append(&content);
     window.set_content(Some(&root));
+    // Bookmark and XDG-place rows are folder destinations just like directory
+    // cards. Install these controllers after the widget tree is rooted so the
+    // drop handler can safely resolve the owning window.
+    let mut sidebar_child = sidebar.first_child();
+    while let Some(child) = sidebar_child {
+        sidebar_child = child.next_sibling();
+        if let Ok(row) = child.clone().downcast::<gtk::ListBoxRow>() {
+            if let Some(raw_path) = row.tooltip_text() {
+                let path = PathBuf::from(raw_path.as_str());
+                if path.is_dir() {
+                    row.add_controller(folder_drop_target(
+                        &path, &navigation, &file_list, &location, &status,
+                    ));
+                }
+            }
+        }
+    }
+
 
     {
         let list = file_list.clone();
