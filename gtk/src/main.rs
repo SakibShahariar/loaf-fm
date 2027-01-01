@@ -6581,7 +6581,7 @@ fn paste_clipboard_into(
     let mut transfers = Vec::new();
     let mut skipped = 0usize;
     for source in &payload.paths {
-        if !source.exists() {
+        if std::fs::symlink_metadata(source).is_err() {
             skipped += 1;
             continue;
         }
