@@ -3917,6 +3917,14 @@ fn show_permanent_delete_dialog(
     dialog.present();
 }
 
+fn trash_action_paths(target: &Path, selected: &[PathBuf]) -> Vec<PathBuf> {
+    if selected.len() > 1 && selected.iter().any(|path| path == target) {
+        selected.to_vec()
+    } else {
+        vec![target.to_path_buf()]
+    }
+}
+
 fn run_trash_items_action(
     paths: Vec<PathBuf>,
     restore: bool,
@@ -4912,15 +4920,7 @@ fn render_files(
         let restore_status = status_ref.clone();
         restore_button.connect_clicked(move |_| {
             if let (Some(nav), Some(list)) = (restore_nav.upgrade(), restore_list.upgrade()) {
-                let paths = {
-                    let state = nav.borrow();
-                    let selected = state.view.selected_paths();
-                    if selected.len() > 1 && selected.contains(&restore_target) {
-                        selected.clone()
-                    } else {
-                        vec![restore_target.clone()]
-                    }
-                };
+                let paths = trash_action_paths(&restore_target, nav.borrow().view.selected_paths());
                 run_trash_items_action(paths, true, &nav, &list, &restore_location, &restore_status);
             }
         });
@@ -5361,15 +5361,7 @@ fn attach_grid_actions(
     let restore_status = status_ref.clone();
     restore_button.connect_clicked(move |_| {
         if let (Some(nav), Some(list)) = (restore_nav.upgrade(), restore_list.upgrade()) {
-            let paths = {
-                let state = nav.borrow();
-                let selected = state.view.selected_paths();
-                if selected.len() > 1 && selected.contains(&restore_target) {
-                    selected.clone()
-                } else {
-                    vec![restore_target.clone()]
-                }
-            };
+            let paths = trash_action_paths(&restore_target, nav.borrow().view.selected_paths());
             run_trash_items_action(paths, true, &nav, &list, &restore_location, &restore_status);
         }
     });
@@ -8722,3 +8714,37 @@ mod template_menu_tests {
     }
 }
 
+
+#[cfg(test)]
+mod trash_selection_tests {
+    use super::*;
+
+    #[test]
+    fn restore_uses_full_selection_when_clicked_item_is_selected() {
+        let first = PathBuf::from("/trash/first");
+        let second = PathBuf::from("/trash/second");
+        assert_eq!(
+            trash_action_paths(&first, &[first.clone(), second.clone()]),
+            vec![first, second]
+        );
+    }
+
+    #[test]
+    fn restore_uses_only_clicked_item_when_it_is_outside_selection() {
+        let clicked = PathBuf::from("/trash/clicked");
+        let selected = PathBuf::from("/trash/selected");
+        assert_eq!(
+            trash_action_paths(&clicked, &[selected.clone()]),
+            vec![clicked]
+        );
+    }
+
+    #[test]
+    fn restore_deduplicates_later_in_batch_worker() {
+        let first = PathBuf::from("/trash/first");
+        assert_eq!(
+            trash_action_paths(&first, &[first.clone(), first.clone()]),
+            vec![first]
+        );
+    }
+}
