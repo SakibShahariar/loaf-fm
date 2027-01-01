@@ -9179,4 +9179,28 @@ mod checksum_verification_tests {
         assert!(!checksum_matches("  ", "abc", "def"));
         assert!(!checksum_matches("abcd", "abc", "def"));
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn allocated_folder_size_skips_symlinks_and_deduplicates_hardlinks() {
+        use std::os::unix::fs::{symlink, MetadataExt};
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "loaf-allocated-size-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let original = root.join("original.bin");
+        let hard_link = root.join("hard-link.bin");
+        let symbolic_link = root.join("symbolic-link.bin");
+        std::fs::write(&original, vec![0x5a; 16 * 1024]).unwrap();
+        std::fs::hard_link(&original, &hard_link).unwrap();
+        symlink(&original, &symbolic_link).unwrap();
+        let expected = std::fs::metadata(&original).unwrap().blocks() * 512;
+        assert_eq!(calculate_directory_allocated_size(&root), expected);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
