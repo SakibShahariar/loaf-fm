@@ -502,8 +502,11 @@ fn build_ui(app: &adw::Application) {
     secondary_copy_other.set_tooltip_text(Some("Copy selected second-pane items to the primary pane"));
     let secondary_move_other = gtk::Button::with_label("Move to Left");
     secondary_move_other.set_tooltip_text(Some("Move selected second-pane items to the primary pane"));
+    let secondary_new_folder = gtk::Button::with_label("New Folder");
+    secondary_new_folder.set_tooltip_text(Some("Create a folder in the second pane (Ctrl+Shift+N)"));
     secondary_toolbar.append(&secondary_copy_other);
     secondary_toolbar.append(&secondary_move_other);
+    secondary_toolbar.append(&secondary_new_folder);
     secondary_toolbar.append(&secondary_match);
     secondary_toolbar.append(&secondary_swap);
     secondary_toolbar.append(&secondary_hidden);
@@ -553,6 +556,18 @@ fn build_ui(app: &adw::Application) {
     secondary_area.append(&secondary_columns);
     secondary_area.append(&secondary_list_scroll);
     secondary_area.append(&secondary_status);
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let parent = window.downgrade();
+        secondary_new_folder.connect_clicked(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                show_create_folder_dialog(&parent, &nav, &list, &entry, &status_label);
+            }
+        });
+    }
 
     let pane_split = gtk::Paned::new(gtk::Orientation::Horizontal);
     pane_split.set_wide_handle(true);
@@ -929,8 +944,16 @@ fn build_ui(app: &adw::Application) {
         let move_other = secondary_move_other.clone();
         let seed = tab_seed.clone();
         let parent_window = window.downgrade();
+        let create_folder = secondary_new_folder.clone();
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::n || key == gtk::gdk::Key::N)
+            {
+                create_folder.emit_clicked();
+                return gtk::glib::Propagation::Stop;
+            }
             if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
                 && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
                 && (key == gtk::gdk::Key::c || key == gtk::gdk::Key::C)
