@@ -4008,7 +4008,7 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
     }
 }
 
-fn pdf_cache_path(path: &Path, page: u32) -> PathBuf {
+fn pdf_cache_path(path: &Path, page: u32, width: u32) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     path.to_string_lossy().hash(&mut hasher);
@@ -4021,11 +4021,11 @@ fn pdf_cache_path(path: &Path, page: u32) -> PathBuf {
     std::env::temp_dir()
         .join("loaf-gtk-pdf-preview")
         .join(format!("{:016x}-{}", hasher.finish(), modified))
-        .join(format!("page-{page}.png"))
+        .join(format!("page-{page}-{width}.png"))
 }
 
-fn render_pdf_page(path: &Path, page: u32) -> Result<(PathBuf, u32), String> {
-    let output = pdf_cache_path(path, page);
+fn render_pdf_page(path: &Path, page: u32, width: u32) -> Result<(PathBuf, u32), String> {
+    let output = pdf_cache_path(path, page, width);
     if output.is_file() {
         let count = pdf_page_count(path).unwrap_or(page);
         return Ok((output, count));
@@ -4040,7 +4040,7 @@ fn render_pdf_page(path: &Path, page: u32) -> Result<(PathBuf, u32), String> {
     let result = std::process::Command::new("pdftoppm")
         .args([
             "-png", "-singlefile", "-cropbox", "-f", &page.to_string(),
-            "-l", &page.to_string(), "-scale-to-x", "1400", "-scale-to-y", "-1",
+            "-l", &page.to_string(), "-scale-to-x", &width.to_string(), "-scale-to-y", "-1",
         ])
         .arg(path)
         .arg(&prefix)
@@ -4075,13 +4075,14 @@ fn request_pdf_page(
     page_count: Rc<Cell<u32>>,
     previous: gtk::Button,
     next: gtk::Button,
+    render_width: u32,
 ) {
     status.set_text(&format!("Rendering page {page}…"));
     previous.set_sensitive(false);
     next.set_sensitive(false);
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = sender.send(render_pdf_page(&path, page));
+        let _ = sender.send(render_pdf_page(&path, page, render_width));
     });
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
         match receiver.try_recv() {
@@ -4119,9 +4120,21 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     page_label.add_css_class("numeric");
     let next = gtk::Button::with_label("Next");
     next.set_sensitive(false);
+    let zoom_out = gtk::Button::with_label("−");
+    zoom_out.set_tooltip_text(Some("Zoom out"));
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    zoom_in.set_tooltip_text(Some("Zoom in"));
+    let zoom_reset = gtk::Button::with_label("Reset");
+    zoom_reset.set_tooltip_text(Some("Reset zoom to 100%"));
     toolbar.append(&previous);
     toolbar.append(&page_label);
     toolbar.append(&next);
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&zoom_reset);
 
     let status = gtk::Label::new(Some("Preparing PDF preview…"));
     status.add_css_class("dim-label");
@@ -4143,6 +4156,7 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
 
     let current_page = Rc::new(Cell::new(1u32));
     let page_count = Rc::new(Cell::new(0u32));
+    let render_width = Rc::new(Cell::new(1400u32));
     {
         let path = path.to_path_buf();
         let picture = picture.clone();
@@ -4152,10 +4166,11 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
         let previous_button = previous.clone();
         let next_button = next.clone();
         let current = current_page.clone();
+        let width = render_width.clone();
         previous.connect_clicked(move |_| {
             let page = current.get().saturating_sub(1).max(1);
             current.set(page);
-            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone());
+            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
         });
     }
     {
@@ -4167,13 +4182,70 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
         let previous_button = previous.clone();
         let next_button = next.clone();
         let current = current_page.clone();
+        let width = render_width.clone();
         next.connect_clicked(move |_| {
             let page = (current.get() + 1).min(count.get().max(1));
             current.set(page);
-            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone());
+            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
         });
     }
-    request_pdf_page(path.to_path_buf(), 1, picture, page_label, status, page_count, previous, next);
+    let update_zoom = {
+        let zoom_label = zoom_label.clone();
+        let width = render_width.clone();
+        move || zoom_label.set_text(&format!("{}%", width.get() * 100 / 1400))
+    };
+    {
+        let path = path.to_path_buf();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
+        let current = current_page.clone();
+        let width = render_width.clone();
+        let update_zoom = update_zoom.clone();
+        zoom_out.connect_clicked(move |_| {
+            width.set(width.get().saturating_sub(140).max(700));
+            update_zoom();
+            request_pdf_page(path.clone(), current.get(), picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
+        let current = current_page.clone();
+        let width = render_width.clone();
+        let update_zoom = update_zoom.clone();
+        zoom_in.connect_clicked(move |_| {
+            width.set((width.get() + 140).min(2800));
+            update_zoom();
+            request_pdf_page(path.clone(), current.get(), picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
+        let current = current_page.clone();
+        let width = render_width.clone();
+        let update_zoom = update_zoom.clone();
+        zoom_reset.connect_clicked(move |_| {
+            width.set(1400);
+            update_zoom();
+            request_pdf_page(path.clone(), current.get(), picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
+        });
+    }
+    request_pdf_page(path.to_path_buf(), 1, picture, page_label, status, page_count, previous, next, render_width.get());
 }
 
 fn append_quick_look_fallback(body: &gtk::Box, path: &Path, message: &str) {
@@ -11788,11 +11860,12 @@ mod tests {
 
     #[test]
     fn pdf_page_cache_is_scoped_by_source_and_page() {
-        let first = pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1);
-        assert_eq!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1));
-        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 2));
-        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-second.pdf"), 1));
-        assert!(first.ends_with("page-1.png"));
+        let first = pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1, 1400);
+        assert_eq!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1, 1400));
+        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 2, 1400));
+        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-second.pdf"), 1, 1400));
+        assert!(first.ends_with("page-1-1400.png"));
+        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1, 2100));
     }
 
     #[test]
