@@ -7260,20 +7260,25 @@ fn show_properties_dialog(
                     Ok(rows) => {
                         while let Some(child) = output.first_child() { output.remove(&child); }
                         let total = rows.iter().map(|row| row.2).sum::<u64>();
+                        let row_count = rows.len();
                         if rows.is_empty() {
                             status.set_text("No readable items were found in this folder.");
                         } else {
-                            status.set_text("Top-level items by allocated space · hard links counted once");
-                            for (name, logical, allocated) in rows.into_iter().take(12) {
+                            status.set_text(&format!(
+                                "Top-level items by allocated space · showing {} of {} · hard links counted once",
+                                row_count.min(500), row_count
+                            ));
+                            for (name, logical, allocated) in rows.into_iter().take(500) {
                                 let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
                                 let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                                 let name_label = gtk::Label::new(Some(&name));
                                 name_label.set_xalign(0.0);
                                 name_label.set_hexpand(true);
                                 name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                                let fraction = if total > 0 { allocated as f64 / total as f64 } else { 0.0 };
                                 let size_label = gtk::Label::new(Some(&format!(
-                                    "{} allocated · {} logical",
-                                    format_size(allocated), format_size(logical)
+                                    "{} allocated · {} logical · {:.1}%",
+                                    format_size(allocated), format_size(logical), fraction * 100.0
                                 )));
                                 size_label.add_css_class("dim-label");
                                 size_label.set_xalign(1.0);
@@ -7281,7 +7286,6 @@ fn show_properties_dialog(
                                 line.append(&size_label);
                                 let bar = gtk::ProgressBar::new();
                                 bar.set_show_text(true);
-                                let fraction = if total > 0 { allocated as f64 / total as f64 } else { 0.0 };
                                 bar.set_fraction(fraction.clamp(0.0, 1.0));
                                 bar.set_text(Some(&format!("{:.1}%", fraction * 100.0)));
                                 item.append(&line);
