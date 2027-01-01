@@ -4482,7 +4482,8 @@ fn render_files(
     let custom_icons = load_custom_icon_map();
     for entry in items {
         let path = PathBuf::from(&entry.path);
-        let custom_icon = custom_icons.get(&entry.path).map(PathBuf::from).filter(|icon| icon.is_file());
+        let custom_icon = custom_icons.get(&entry.path).cloned()
+            .filter(|icon| icon.starts_with("theme:") || Path::new(icon).is_file());
         let is_dir = entry.is_dir;
         let name = entry.name.clone();
 
@@ -4503,7 +4504,11 @@ fn render_files(
         line.set_margin_end(12);
 
         let image = if let Some(icon) = custom_icon.as_ref() {
-            gtk::Image::from_file(icon)
+            if let Some(name) = icon.strip_prefix("theme:") {
+                gtk::Image::from_icon_name(name)
+            } else {
+                gtk::Image::from_file(icon)
+            }
         } else {
             gtk::Image::from_icon_name(entry.system_icon)
         };
@@ -4976,15 +4981,25 @@ fn render_files(
                 && entry.size <= MAX_IMAGE_PREVIEW_BYTES
                 && is_previewable_image(&entry.name);
             let icon_widget: gtk::Widget = if let Some(icon) = custom_icon.as_ref() {
-                let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(icon));
-                picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
-                picture.set_can_shrink(true);
-                picture.set_keep_aspect_ratio(true);
-                picture.set_halign(gtk::Align::Center);
-                picture.set_valign(gtk::Align::Center);
-                picture.set_vexpand(true);
-                picture.set_tooltip_text(Some("Custom icon"));
-                picture.upcast()
+                if let Some(name) = icon.strip_prefix("theme:") {
+                    let image = gtk::Image::from_icon_name(name);
+                    image.set_pixel_size((56.0 * zoom).round() as i32);
+                    image.set_halign(gtk::Align::Center);
+                    image.set_valign(gtk::Align::Center);
+                    image.set_vexpand(true);
+                    image.set_tooltip_text(Some("Custom theme icon"));
+                    image.upcast()
+                } else {
+                    let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(icon));
+                    picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
+                    picture.set_can_shrink(true);
+                    picture.set_keep_aspect_ratio(true);
+                    picture.set_halign(gtk::Align::Center);
+                    picture.set_valign(gtk::Align::Center);
+                    picture.set_vexpand(true);
+                    picture.set_tooltip_text(Some("Custom image icon"));
+                    picture.upcast()
+                }
             } else if supports_preview {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
                 picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
