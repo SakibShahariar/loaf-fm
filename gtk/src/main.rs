@@ -4287,10 +4287,12 @@ fn extract_archive_with_password(
 
     let (sender, receiver) = std::sync::mpsc::channel();
     let cancelled_worker = cancelled.clone();
+    let archive_for_worker = archive_path.clone();
+    let destination_for_worker = destination.clone();
     std::thread::spawn(move || {
         let _ = sender.send(loaf_core::archive_ops::extract_safely(
-            &archive_path,
-            &destination,
+            &archive_for_worker,
+            &destination_for_worker,
             into_subfolder,
             &password,
             &|| cancelled_worker.load(std::sync::atomic::Ordering::Relaxed),
