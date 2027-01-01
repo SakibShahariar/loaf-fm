@@ -58,3 +58,69 @@ pub mod trash {
 
 #[path = "../../../src/fsops.rs"]
 pub mod fsops;
+
+
+#[cfg(test)]
+mod batch_rename_tests {
+    use super::fsops;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "loaf-batch-rename-{}-{}",
+            std::process::id(),
+            label
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn batch_rename_supports_swaps_and_cycles() {
+        let dir = temp_dir("swap");
+        fs::write(dir.join("a"), b"A").unwrap();
+        fs::write(dir.join("b"), b"B").unwrap();
+        fsops::batch_rename_pairs(&[
+            (dir.join("a"), dir.join("b")),
+            (dir.join("b"), dir.join("a")),
+        ]).unwrap();
+        assert_eq!(fs::read(dir.join("a")).unwrap(), b"B");
+        assert_eq!(fs::read(dir.join("b")).unwrap(), b"A");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn batch_rename_rejects_duplicate_or_existing_targets_without_changes() {
+        let dir = temp_dir("conflicts");
+        fs::write(dir.join("a"), b"A").unwrap();
+        fs::write(dir.join("b"), b"B").unwrap();
+        fs::write(dir.join("occupied"), b"X").unwrap();
+        assert!(fsops::batch_rename_pairs(&[
+            (dir.join("a"), dir.join("same")),
+            (dir.join("b"), dir.join("same")),
+        ]).is_err());
+        assert!(fsops::batch_rename_pairs(&[
+            (dir.join("a"), dir.join("occupied")),
+        ]).is_err());
+        assert_eq!(fs::read(dir.join("a")).unwrap(), b"A");
+        assert_eq!(fs::read(dir.join("b")).unwrap(), b"B");
+        assert_eq!(fs::read(dir.join("occupied")).unwrap(), b"X");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn batch_rename_rolls_back_when_a_late_source_is_missing() {
+        let dir = temp_dir("rollback");
+        fs::write(dir.join("a"), b"A").unwrap();
+        let result = fsops::batch_rename_pairs(&[
+            (dir.join("a"), dir.join("renamed")),
+            (dir.join("missing"), dir.join("other")),
+        ]);
+        assert!(result.is_err());
+        assert_eq!(fs::read(dir.join("a")).unwrap(), b"A");
+        assert!(!dir.join("renamed").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
