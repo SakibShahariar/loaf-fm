@@ -6349,12 +6349,6 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     heading.set_xalign(0.0);
     heading.add_css_class("title-2");
     heading.set_wrap(true);
-    overview_page.append(&heading);
-    let overview_note = gtk::Label::new(Some("Basic file information is shown in Details. Use the tabs to inspect permissions, choose an application, verify checksums, or inspect storage."));
-    overview_note.set_xalign(0.0);
-    overview_note.set_wrap(true);
-    overview_note.add_css_class("dim-label");
-    overview_page.append(&overview_note);
     let notebook = gtk::Notebook::new();
     notebook.set_scrollable(true);
     let page = |title: &str, visible: bool| {
@@ -6375,6 +6369,29 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let permissions_page = page("Permissions", true);
     let open_with_page = page("Open With", is_file || is_dir);
     let checksums_page = page("Checksums", is_file);
+    overview_page.append(&heading);
+    let kind = if is_dir { "Folder" } else if is_file { "File" } else { "Special item" };
+    let mut facts = vec![format!("Type: {kind}"), format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display())];
+    if let Some(meta) = metadata.as_ref() {
+        if meta.is_file() {
+            facts.push(format!("Size: {} ({})", format_size(meta.len()), meta.len()));
+        }
+        if let Ok(modified) = meta.modified() {
+            if let Ok(age) = modified.duration_since(std::time::UNIX_EPOCH) {
+                facts.push(format!("Modified: {}", age.as_secs()));
+            }
+        }
+    }
+    let overview_facts = gtk::Label::new(Some(&facts.join("\n")));
+    overview_facts.set_xalign(0.0);
+    overview_facts.set_selectable(true);
+    overview_facts.set_wrap(true);
+    overview_page.append(&overview_facts);
+    let overview_note = gtk::Label::new(Some("Use the tabs to inspect detailed metadata, permissions, application handling, checksums, and storage."));
+    overview_note.set_xalign(0.0);
+    overview_note.set_wrap(true);
+    overview_note.add_css_class("dim-label");
+    overview_page.append(&overview_note);
     let details = gtk::Label::new(Some("Reading file information…"));
     details.set_xalign(0.0);
     details.set_selectable(true);
