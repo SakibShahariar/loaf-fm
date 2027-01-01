@@ -6577,6 +6577,9 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
             });
             let output = output.clone();
             let button = button.clone();
+            let values = values.clone();
+            let verification_row = verification_row.clone();
+            let checksum_copy_row = checksum_copy_row.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 match receiver.try_recv() {
                     Ok(Ok((md5, sha256))) => {
