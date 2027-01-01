@@ -6803,9 +6803,9 @@ fn show_properties_dialog(
         reset_icon_button.connect_clicked(move |_| {
             match clear_custom_icon_for_path(&path) {
                 Ok(()) => {
-                    preview.set_from_icon_name(Some(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
+                    preview.set_icon_name(Some(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
                     note.set_text("System icon");
-                    reset_button.set_sensitive(false);
+                    reset_button.set_visible(false);
                     let current = nav.borrow().current.clone();
                     populate_files(&list, &current, &nav, &location, &status);
                     status.set_text("Custom icon reset");
