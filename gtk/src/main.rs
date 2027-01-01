@@ -4344,18 +4344,23 @@ fn parse_search_size(value: &str) -> Option<u64> {
     if value.is_empty() {
         return None;
     }
-    let split = value.find(|c: char| !c.is_ascii_digit()).unwrap_or(value.len());
+    let split = value.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(value.len());
     let (number, suffix) = value.split_at(split);
-    let amount = number.parse::<u64>().ok()?;
+    let amount = number.parse::<f64>().ok()?;
+    if !amount.is_finite() || amount < 0.0 {
+        return None;
+    }
     let multiplier = match suffix.trim().to_ascii_lowercase().as_str() {
-        "" | "b" => 1u64,
-        "k" | "kb" | "kib" => 1024,
-        "m" | "mb" | "mib" => 1024u64.pow(2),
-        "g" | "gb" | "gib" => 1024u64.pow(3),
-        "t" | "tb" | "tib" => 1024u64.pow(4),
+        "" | "b" => 1f64,
+        "k" | "kb" | "kib" => 1024f64,
+        "m" | "mb" | "mib" => 1024f64.powi(2),
+        "g" | "gb" | "gib" => 1024f64.powi(3),
+        "t" | "tb" | "tib" => 1024f64.powi(4),
+        "p" | "pb" | "pib" => 1024f64.powi(5),
         _ => return None,
     };
-    amount.checked_mul(multiplier)
+    let bytes = amount * multiplier;
+    (bytes <= u64::MAX as f64).then_some(bytes.round() as u64)
 }
 
 fn parse_search_date(value: &str) -> Option<i64> {
@@ -4363,7 +4368,17 @@ fn parse_search_date(value: &str) -> Option<i64> {
     let year = parts.next()?.parse::<i32>().ok()?;
     let month = parts.next()?.parse::<u32>().ok()?;
     let day = parts.next()?.parse::<u32>().ok()?;
-    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if parts.next().is_some() || !(1..=12).contains(&month) {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if day == 0 || day > days_in_month {
         return None;
     }
     Some(listing::days_from_civil(year, month, day).saturating_mul(86_400))
