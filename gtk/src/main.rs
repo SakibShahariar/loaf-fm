@@ -3008,6 +3008,15 @@ fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
 
 fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
     let Some((archive_path, member)) = parse_archive_location(uri) else { return };
+    preview_archive_member_with_password(parent, archive_path, member, String::new());
+}
+
+fn preview_archive_member_with_password(
+    parent: &gtk::Window,
+    archive_path: PathBuf,
+    member: String,
+    password_value: String,
+) {
     static NEXT_PREVIEW_ID: std::sync::atomic::AtomicU64 =
         std::sync::atomic::AtomicU64::new(1);
     let id = NEXT_PREVIEW_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3032,13 +3041,13 @@ fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
     let output_dir_for_worker = output_dir.clone();
     std::thread::spawn(move || {
         let result = std::fs::create_dir_all(&output_dir_for_worker)
-            .map_err(|error| error.to_string())
+            .map_err(|error| loaf_core::archive::ArchiveError::Failed(error.to_string()))
             .and_then(|_| loaf_core::archive::extract_member(
                 &archive_for_worker,
                 &member_for_worker,
                 &output_dir_for_worker,
-                "",
-            ).map_err(|error| error.to_string()));
+                &password_value,
+            ));
         let _ = sender.send(result);
     });
     let parent = parent.clone();
@@ -3049,15 +3058,50 @@ fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
                 show_quick_look(&parent, &output);
                 gtk::glib::ControlFlow::Break
             }
+            Ok(Err(loaf_core::archive::ArchiveError::NeedPassword)) => {
+                progress.close();
+                let _ = std::fs::remove_dir_all(&output_dir);
+                let dialog = gtk::Dialog::builder()
+                    .transient_for(&parent)
+                    .modal(true)
+                    .title("Archive Password")
+                    .build();
+                dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+                dialog.add_button("Open", gtk::ResponseType::Accept);
+                let password = gtk::PasswordEntry::new();
+                password.set_show_peek_icon(true);
+                password.set_placeholder_text(Some("Enter archive password"));
+                password.set_margin_top(12);
+                password.set_margin_bottom(12);
+                password.set_margin_start(12);
+                password.set_margin_end(12);
+                dialog.content_area().append(&password);
+                let archive = archive_path.clone();
+                let member = member.clone();
+                let parent = parent.clone();
+                dialog.connect_response(move |dialog, response| {
+                    if response == gtk::ResponseType::Accept {
+                        let value = password.text().to_string();
+                        if value.is_empty() { return; }
+                        dialog.close();
+                        preview_archive_member_with_password(parent.as_ref(), archive.clone(), member.clone(), value);
+                    } else {
+                        dialog.close();
+                    }
+                });
+                dialog.present();
+                gtk::glib::ControlFlow::Break
+            }
             Ok(Err(error)) => {
                 progress.close();
+                let _ = std::fs::remove_dir_all(&output_dir);
                 let dialog = gtk::Dialog::builder()
                     .transient_for(&parent)
                     .modal(true)
                     .title("Preview Unavailable")
                     .build();
                 dialog.add_button("Close", gtk::ResponseType::Close);
-                let message = gtk::Label::new(Some(&format!("Could not preview this archive member: {error}")));
+                let message = gtk::Label::new(Some(&format!("Could not preview this archive member: {error:?}")));
                 message.set_wrap(true);
                 message.set_margin_top(16);
                 message.set_margin_bottom(16);
@@ -3071,6 +3115,7 @@ fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
             Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 progress.close();
+                let _ = std::fs::remove_dir_all(&output_dir);
                 gtk::glib::ControlFlow::Break
             }
         }
