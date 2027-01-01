@@ -3147,6 +3147,93 @@ fn render_archive_preview_directory(
     status.set_text(&format!("{} item(s)", visible.len()));
 }
 
+fn load_archive_preview_entries(
+    archive: PathBuf,
+    password_value: String,
+    list: gtk::ListBox,
+    breadcrumb: gtk::Label,
+    status: gtk::Label,
+    up: gtk::Button,
+    parent: gtk::Window,
+    current: Rc<RefCell<String>>,
+    entries_state: Rc<RefCell<Option<Rc<Vec<loaf_core::archive::Entry>>>>>,
+) {
+    status.set_text("Reading archive contents…");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let archive_for_worker = archive.clone();
+    std::thread::spawn(move || {
+        let result = loaf_core::archive::list(&archive_for_worker, &password_value);
+        let _ = sender.send(result);
+    });
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+        match receiver.try_recv() {
+            Ok(Ok(entries)) => {
+                let entries = Rc::new(loaf_core::archive::with_implied_dirs(entries));
+                *entries_state.borrow_mut() = Some(entries.clone());
+                render_archive_preview_directory(
+                    &list, entries, current.clone(), &breadcrumb, &status,
+                    up.clone(), archive.clone(), parent.clone(),
+                );
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(loaf_core::archive::ArchiveError::NeedPassword)) => {
+                let dialog = gtk::Dialog::builder()
+                    .transient_for(&parent)
+                    .modal(true)
+                    .title("Archive Password")
+                    .build();
+                dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+                dialog.add_button("Open", gtk::ResponseType::Accept);
+                let password = gtk::PasswordEntry::new();
+                password.set_show_peek_icon(true);
+                password.set_placeholder_text(Some("Enter archive password"));
+                password.set_margin_top(12);
+                password.set_margin_bottom(12);
+                password.set_margin_start(12);
+                password.set_margin_end(12);
+                dialog.content_area().append(&password);
+                let archive = archive.clone();
+                let list = list.clone();
+                let breadcrumb = breadcrumb.clone();
+                let status = status.clone();
+                let up = up.clone();
+                let parent = parent.clone();
+                let current = current.clone();
+                let entries_state = entries_state.clone();
+                dialog.connect_response(move |dialog, response| {
+                    if response == gtk::ResponseType::Accept {
+                        let value = password.text().to_string();
+                        if value.is_empty() {
+                            status.set_text("Enter the archive password");
+                            return;
+                        }
+                        dialog.close();
+                        load_archive_preview_entries(
+                            archive.clone(), value, list.clone(), breadcrumb.clone(),
+                            status.clone(), up.clone(), parent.clone(), current.clone(),
+                            entries_state.clone(),
+                        );
+                    } else {
+                        dialog.close();
+                        status.set_text("Archive preview cancelled");
+                    }
+                });
+                dialog.present();
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Could not read archive: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Archive listing stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window) {
     let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let up = gtk::Button::with_label("Up");
@@ -3170,68 +3257,33 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
     body.append(&toolbar);
     body.append(&scroll);
     body.append(&status);
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let archive_path = archive.to_path_buf();
-    std::thread::spawn(move || {
-        let _ = sender.send(loaf_core::archive::list(&archive_path, ""));
-    });
-    let list_for_result = list.clone();
-    let breadcrumb_for_result = breadcrumb.clone();
-    let status_for_result = status.clone();
-    let up_for_result = up.clone();
-    let archive = archive.to_path_buf();
-    let parent = parent.clone();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(70), move || {
-        match receiver.try_recv() {
-            Ok(Ok(entries)) => {
-                let entries = Rc::new(loaf_core::archive::with_implied_dirs(entries));
-                let current = Rc::new(RefCell::new(String::new()));
-                render_archive_preview_directory(
-                    &list_for_result,
-                    entries.clone(),
-                    current.clone(),
-                    &breadcrumb_for_result,
-                    &status_for_result,
-                    up_for_result.clone(),
-                    archive.clone(),
-                    parent.clone(),
-                );
-                let list = list_for_result.clone();
-                let breadcrumb = breadcrumb_for_result.clone();
-                let status = status_for_result.clone();
-                let archive = archive.clone();
-                let parent = parent.clone();
-                let entries_for_up = entries.clone();
-                let current_for_up = current.clone();
-                let up_for_navigation = up_for_result.clone();
-                up_for_result.connect_clicked(move |_| {
-                    let directory = current_for_up.borrow().clone();
-                    let parent_directory = Path::new(&directory).parent().unwrap_or(Path::new(""));
-                    *current_for_up.borrow_mut() = parent_directory.to_string_lossy().to_string();
-                    render_archive_preview_directory(
-                        &list,
-                        entries_for_up.clone(),
-                        current_for_up.clone(),
-                        &breadcrumb,
-                        &status,
-                        up_for_navigation.clone(),
-                        archive.clone(),
-                        parent.clone(),
-                    );
-                });
-                gtk::glib::ControlFlow::Break
-            }
-            Ok(Err(error)) => {
-                status_for_result.set_text(&format!("Could not read archive: {error}"));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                status_for_result.set_text("Archive listing stopped unexpectedly");
-                gtk::glib::ControlFlow::Break
-            }
-        }
-    });
+    let current = Rc::new(RefCell::new(String::new()));
+    let entries_state: Rc<RefCell<Option<Rc<Vec<loaf_core::archive::Entry>>>>> = Rc::new(RefCell::new(None));
+    {
+        let entries_state = entries_state.clone();
+        let current = current.clone();
+        let list = list.clone();
+        let breadcrumb = breadcrumb.clone();
+        let status = status.clone();
+        let up = up.clone();
+        let archive = archive.to_path_buf();
+        let parent = parent.clone();
+        up.connect_clicked(move |_| {
+            let Some(entries) = entries_state.borrow().clone() else { return };
+            let directory = current.borrow().clone();
+            if directory.is_empty() { return; }
+            let parent_directory = Path::new(&directory).parent().unwrap_or(Path::new(""));
+            *current.borrow_mut() = parent_directory.to_string_lossy().to_string();
+            render_archive_preview_directory(
+                &list, entries, current.clone(), &breadcrumb, &status,
+                up.clone(), archive.clone(), parent.clone(),
+            );
+        });
+    }
+    load_archive_preview_entries(
+        archive.to_path_buf(), String::new(), list, breadcrumb, status, up,
+        parent.clone(), current, entries_state,
+    );
 }
 
 fn append_image_preview(body: &gtk::Box, path: &Path) {
