@@ -7182,10 +7182,12 @@ fn show_properties_dialog(
     let checksums_page = page("Checksums", is_file);
     let icon_key = path.to_string_lossy().into_owned();
     let custom_icon_value = load_custom_icon_map().get(&icon_key).cloned()
-        .filter(|icon| icon.starts_with("theme:") || Path::new(icon).is_file());
+        .filter(|icon| icon.starts_with("theme:") || icon.starts_with("{") || Path::new(icon).is_file());
     let hero = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let icon_preview = if let Some(icon) = custom_icon_value.as_ref() {
-        if let Some(name) = icon.strip_prefix("theme:") {
+        if parse_phosphor_icon_spec(icon).is_some() {
+            gtk::Image::from_icon_name("applications-graphics-symbolic")
+        } else if let Some(name) = icon.strip_prefix("theme:") {
             gtk::Image::from_icon_name(name)
         } else {
             gtk::Image::from_file(icon)
@@ -7199,6 +7201,7 @@ fn show_properties_dialog(
     hero_heading.set_valign(gtk::Align::Center);
     hero_heading.append(&heading);
     let icon_note_text = match custom_icon_value.as_deref() {
+        Some(value) if parse_phosphor_icon_spec(value).is_some() => "Phosphor glyph icon",
         Some(value) if value.starts_with("theme:") => "Theme icon",
         Some(_) => "Custom image icon",
         None => "System icon",
