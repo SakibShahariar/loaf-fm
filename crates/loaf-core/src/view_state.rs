@@ -26,6 +26,7 @@ pub struct FileViewState {
     show_backup: bool,
     filter: String,
     sort: SortSpec,
+    zoom: f64,
 }
 
 impl Default for FileViewState {
@@ -39,6 +40,7 @@ impl Default for FileViewState {
             show_backup: false,
             filter: String::new(),
             sort: SortSpec::default(),
+            zoom: 1.0,
         }
     }
 }
@@ -98,6 +100,16 @@ impl FileViewState {
 
     pub fn sort(&self) -> &SortSpec {
         &self.sort
+    }
+
+    /// Icon/list scale for this view. Kept with tab state so each tab restores
+    /// its own zoom level when switching between tabs or panes.
+    pub fn zoom(&self) -> f64 {
+        self.zoom
+    }
+
+    pub fn set_zoom(&mut self, zoom: f64) {
+        self.zoom = if zoom.is_finite() { zoom.clamp(0.5, 8.0) } else { 1.0 };
     }
 
     pub fn visible_entries(&self) -> impl Iterator<Item = &Entry> {
@@ -209,6 +221,10 @@ mod tests {
         assert!(!other_tab.sort().ascending);
         assert_eq!(other_tab.sort().folders, "last");
 
+        other_tab.set_zoom(2.5);
+        original.set_zoom(0.75);
+        assert_eq!(other_tab.zoom(), 2.5);
+        assert_eq!(original.zoom(), 0.75);
         other_tab.clear_selection();
         assert_eq!(original.filter(), "different folder query");
     }
