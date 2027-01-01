@@ -6860,12 +6860,20 @@ fn show_properties_dialog(
             .unwrap_or_else(|| "Unknown".into())
     };
     if let Some(meta) = target_metadata.as_ref() {
+        let now = std::time::SystemTime::now();
         for (column, label, timestamp) in [
-            (0, "Created", format_time(meta.created().ok())),
-            (1, "Modified", format_time(meta.modified().ok())),
-            (2, "Opened", format_time(meta.accessed().ok())),
+            (0, "Created", meta.created().ok()),
+            (1, "Modified", meta.modified().ok()),
+            (2, "Opened", meta.accessed().ok()),
         ] {
-            timestamp_grid.attach(&make_stat_tile(label, &timestamp), column, 0, 1, 1);
+            let absolute = timestamp.map(|value| format_time(Some(value)))
+                .unwrap_or_else(|| "Unknown".into());
+            let relative = timestamp.map(|value| format_relative_time(value, now))
+                .unwrap_or_else(|| "time unavailable".into());
+            timestamp_grid.attach(
+                &make_stat_tile(&format!("{label} · {relative}"), &absolute),
+                column, 0, 1, 1
+            );
         }
     }
     overview_page.append(&timestamp_grid);
@@ -7101,7 +7109,7 @@ fn show_properties_dialog(
     }
     let show_in_folder_button = gtk::Button::with_label("Show in Folder");
     show_in_folder_button.set_visible(!path.to_string_lossy().starts_with("archive://") && path.parent().is_some());
-    overview_page.append(&show_in_folder_button);
+    location_card.append(&show_in_folder_button);
     {
         let path = path.to_path_buf();
         let nav = nav.clone();
@@ -9666,6 +9674,35 @@ fn append_sidebar_place(
     }
 }
 
+fn format_relative_time(timestamp: std::time::SystemTime, now: std::time::SystemTime) -> String {
+    let (future, elapsed) = match now.duration_since(timestamp) {
+        Ok(age) => (false, age),
+        Err(error) => (true, error.duration()),
+    };
+    let seconds = elapsed.as_secs();
+    let (amount, unit) = if seconds < 60 {
+        return if future { "in a moment".into() } else { "just now".into() };
+    } else if seconds < 3_600 {
+        (seconds / 60, "min")
+    } else if seconds < 86_400 {
+        (seconds / 3_600, "hr")
+    } else if seconds < 7 * 86_400 {
+        (seconds / 86_400, "day")
+    } else if seconds < 30 * 86_400 {
+        (seconds / (7 * 86_400), "week")
+    } else if seconds < 365 * 86_400 {
+        (seconds / (30 * 86_400), "month")
+    } else {
+        (seconds / (365 * 86_400), "year")
+    };
+    let plural = if amount == 1 { "" } else { "s" };
+    if future {
+        format!("in {amount} {unit}{plural}")
+    } else {
+        format!("{amount} {unit}{plural} ago")
+    }
+}
+
 fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
@@ -9685,6 +9722,16 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_time_formats_past_and_future_boundaries() {
+        let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000_000);
+        assert_eq!(format_relative_time(now - std::time::Duration::from_secs(20), now), "just now");
+        assert_eq!(format_relative_time(now - std::time::Duration::from_secs(120), now), "2 mins ago");
+        assert_eq!(format_relative_time(now - std::time::Duration::from_secs(7_200), now), "2 hrs ago");
+        assert_eq!(format_relative_time(now - std::time::Duration::from_secs(2 * 86_400), now), "2 days ago");
+        assert_eq!(format_relative_time(now + std::time::Duration::from_secs(120), now), "in 2 mins");
+    }
 
     #[test]
     fn new_file_name_validation_rejects_paths_and_special_components() {
