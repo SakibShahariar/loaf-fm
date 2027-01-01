@@ -37,3 +37,6 @@ pub mod xdg;
 
 /// Shared filtering, presentation and path-keyed selection state.
 pub mod view_state;
+
+#[path = "../../../src/markdown.rs"]
+pub mod markdown;
