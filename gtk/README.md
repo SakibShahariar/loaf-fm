@@ -32,7 +32,7 @@ classification, smart filtering, and natural sorting.
 - libadwaita application window and GTK header bar
 - GNOME-style places sidebar and native libadwaita application window
 - folder navigation, back/forward/up, refresh, editable location entry, and a horizontally scrollable tab strip with new-tab, tab switching (Ctrl+T), and tab closing (Ctrl+W or middle-click, keeping at least one tab open; Ctrl+Shift+PageUp/PageDown reorders the active tab); each tab retains its own folder, back/forward history, selection, search filter, visibility toggles, sort configuration, and grid/list presentation
-- background directory scanning so slow folders do not block the GTK event loop
+- background directory scanning so slow folders do not block the GTK event loop; superseded scans are cancelled independently per pane when navigation changes
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - independent second-pane search, filtering only that pane while preserving the primary pane's query and selection
@@ -43,10 +43,10 @@ classification, smart filtering, and natural sorting.
 - Quick Look from the Preview button or Space: inline raster-image and text previews, including common extensionless project files; image previews are capped at 32 MiB and text previews at 1 MiB, with a clear fallback for unsupported items
 - live sorting by name, modification time, size, or type, with ascending/descending direction and first/last/mixed folder placement; sorting reuses in-memory entries rather than rescanning the directory
 - path-keyed selection state shared by both renderers; selection survives presentation switches, filtering, sorting changes, and refreshes for paths that still exist
-- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+T, Ctrl+W, Ctrl+PageUp/Ctrl+PageDown, Ctrl+Shift+PageUp/Ctrl+Shift+PageDown, Ctrl+Shift+S, Ctrl+A, Escape, F5, and Alt+Up shortcuts
+- multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+T, Ctrl+W, Ctrl+PageUp/Ctrl+PageDown, Ctrl+Shift+PageUp/Ctrl+Shift+PageDown, Ctrl+Shift+S, Ctrl+Shift+N (create folder in the focused pane), Ctrl+A, Escape, F5, and Alt+Up shortcuts; F2 renames one selected item, Delete moves the focused pane's selection to Trash, and Space opens Quick Look for the focused pane's selection
 - single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
-- matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows; copy, move, and trash operate on the current multi-selection; folder transfers show byte progress and support pause/resume and cancellation, while bulk Trash reports item progress and can stop between items
-- open files with the desktop's default application
+- matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows; copy, move, and trash operate on the current multi-selection; rename and folder creation run off the GTK thread, and bulk Trash reports item progress and can stop between items
+- create folders from either pane with the toolbar action or Ctrl+Shift+N; open files with the desktop's default application
 - copy/move/trash operations run off the UI thread; copy and move reuse Loaf's existing filesystem transfer engine, including its partial-copy cleanup and cross-device move safety
 
 This remains an incremental port, not feature parity yet. The Qt application is
