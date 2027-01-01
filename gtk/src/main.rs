@@ -4951,7 +4951,7 @@ mod tests {
             (PathBuf::from("/no-such-loaf-dir/clip12.mp4"), "clip12.mp4".to_string(), false),
         ];
         let (pairs, _) = batch_rename_preview(
-            &items, 0, r"clip(\\d+)", "video-$1", "", 1, 0, true, true,
+            &items, 0, r"clip(\d+)", "video-$1", "", 1, 0, true, true,
         ).unwrap();
         assert_eq!(pairs[0].1.file_name().unwrap(), "video-12.mp4");
 
