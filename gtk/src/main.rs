@@ -6724,7 +6724,7 @@ fn show_properties_dialog(
         let status = status.clone();
         let preview = icon_preview.clone();
         let note = icon_note.clone();
-        let reset = reset_icon_button.clone();
+        let reset_for_chooser = reset_icon_button.clone();
         change_icon_button.connect_clicked(move |_| {
             let chooser = gtk::FileChooserNative::builder()
                 .title("Choose Custom Icon")
@@ -6747,7 +6747,7 @@ fn show_properties_dialog(
             let status = status.clone();
             let preview = preview.clone();
             let note = note.clone();
-            let reset = reset.clone();
+            let reset = reset_for_chooser.clone();
             chooser.connect_response(move |chooser, response| {
                 if response == gtk::ResponseType::Accept {
                     if let Some(source) = chooser.file().and_then(|file| file.path()) {
@@ -9528,6 +9528,15 @@ mod checksum_verification_tests {
         assert!(media.iter().any(|(label, value)| label == "Duration" && value == "12.5 s"));
         assert!(media.iter().any(|(label, value)| label == "Artist" && value == "Test Artist"));
         assert!(media.iter().any(|(label, value)| label == "Codec" && value == "h264"));
+    }
+
+    #[test]
+    fn custom_icon_filter_accepts_supported_formats_with_size_limit() {
+        assert!(custom_icon_extension_allowed(Path::new("icon.PNG"), 1024));
+        assert!(custom_icon_extension_allowed(Path::new("icon.svg"), 1024));
+        assert!(!custom_icon_extension_allowed(Path::new("icon.gif"), 1024));
+        assert!(!custom_icon_extension_allowed(Path::new("icon.png"), 0));
+        assert!(!custom_icon_extension_allowed(Path::new("icon.png"), 16 * 1024 * 1024 + 1));
     }
 
     #[test]
