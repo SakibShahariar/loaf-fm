@@ -4479,8 +4479,10 @@ fn render_files(
     };
     let total = items.len();
     let count = visible_paths.len();
+    let custom_icons = load_custom_icon_map();
     for entry in items {
         let path = PathBuf::from(&entry.path);
+        let custom_icon = custom_icons.get(&entry.path).map(PathBuf::from).filter(|icon| icon.is_file());
         let is_dir = entry.is_dir;
         let name = entry.name.clone();
 
@@ -4500,7 +4502,11 @@ fn render_files(
         line.set_margin_start(12);
         line.set_margin_end(12);
 
-        let image = gtk::Image::from_icon_name(entry.system_icon);
+        let image = if let Some(icon) = custom_icon.as_ref() {
+            gtk::Image::from_file(icon)
+        } else {
+            gtk::Image::from_icon_name(entry.system_icon)
+        };
         image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
         let label = gtk::Label::new(Some(&name));
         label.set_xalign(0.0);
@@ -4969,7 +4975,17 @@ fn render_files(
             let supports_preview = !is_dir
                 && entry.size <= MAX_IMAGE_PREVIEW_BYTES
                 && is_previewable_image(&entry.name);
-            let icon_widget: gtk::Widget = if supports_preview {
+            let icon_widget: gtk::Widget = if let Some(icon) = custom_icon.as_ref() {
+                let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(icon));
+                picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
+                picture.set_can_shrink(true);
+                picture.set_keep_aspect_ratio(true);
+                picture.set_halign(gtk::Align::Center);
+                picture.set_valign(gtk::Align::Center);
+                picture.set_vexpand(true);
+                picture.set_tooltip_text(Some("Custom icon"));
+                picture.upcast()
+            } else if supports_preview {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
                 picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
                 picture.set_can_shrink(true);
@@ -6763,12 +6779,13 @@ fn show_properties_dialog(
         let list = list.clone();
         let location = location.clone();
         let status = status.clone();
+        let reset_button = reset_icon_button.clone();
         reset_icon_button.connect_clicked(move |_| {
             match clear_custom_icon_for_path(&path) {
                 Ok(()) => {
                     preview.set_from_icon_name(Some(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
                     note.set_text("System icon");
-                    reset_icon_button.set_sensitive(false);
+                    reset_button.set_sensitive(false);
                     let current = nav.borrow().current.clone();
                     populate_files(&list, &current, &nav, &location, &status);
                     status.set_text("Custom icon reset");
