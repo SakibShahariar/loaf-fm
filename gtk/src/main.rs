@@ -8786,7 +8786,7 @@ mod trash_selection_tests {
     }
 
     #[test]
-    fn restore_deduplicates_later_in_batch_worker() {
+    fn restore_path_set_is_unique() {
         let first = PathBuf::from("/trash/first");
         assert_eq!(
             trash_action_paths(&first, &[first.clone()].into_iter().collect()),
