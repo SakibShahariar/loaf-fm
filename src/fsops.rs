@@ -573,8 +573,26 @@ pub fn move_path(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> {
         Err(e) => return Err(e),
     }
     copy_tree(src, dst, mon)?;
+    // A cross-device move is copy -> flush -> delete. Cancellation at either
+    // boundary must leave the original untouched and remove the new copy.
+    if mon.cancelled() {
+        return Err(cancelled_move_cleanup(src, dst));
+    }
     sync_filesystem(dst)?;
+    if mon.cancelled() {
+        return Err(cancelled_move_cleanup(src, dst));
+    }
     remove_tree(src)
+}
+
+/// Remove the completed destination copy when a cross-device move is cancelled.
+/// If cleanup itself fails, retain the cancellation as the primary error while
+/// naming the leftover destination so the user can recover it.
+fn cancelled_move_cleanup(src: &Path, dst: &Path) -> io::Error {
+    match remove_tree(dst) {
+        Ok(()) => cancelled_err(),
+        Err(cleanup) => copy_cleanup_error(src, dst, cancelled_err(), cleanup),
+    }
 }
 
 /// A sibling name of `dst` that does not exist yet, for staging.
@@ -1159,6 +1177,50 @@ mod tests {
         assert!(msg.contains("/srv/share/na me.txt"), "{msg}");
         assert!(msg.contains("(os error 13)"), "{msg}");
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    struct CancelOnDirectoryCompletion {
+        cancelled: AtomicBool,
+    }
+    impl Monitor for CancelOnDirectoryCompletion {
+        fn cancelled(&self) -> bool {
+            self.cancelled.load(Ordering::SeqCst)
+        }
+        fn advance(&self, bytes: u64, _path: &Path) {
+            if bytes == 0 {
+                self.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_cross_device_move_keeps_source_and_removes_completed_copy() {
+        let shm = Path::new("/dev/shm");
+        if !shm.is_dir()
+            || fs::symlink_metadata(shm).map(|m| m.dev()).ok()
+                == fs::symlink_metadata(std::env::temp_dir()).map(|m| m.dev()).ok()
+        {
+            return;
+        }
+        let src_dir = std::env::temp_dir().join(format!("loaf-cancel-move-{}", std::process::id()));
+        let dst_dir = shm.join(format!("loaf-cancel-move-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&src_dir);
+        let _ = fs::remove_dir_all(&dst_dir);
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&dst_dir).unwrap();
+        let src = src_dir.join("folder");
+        let dst = dst_dir.join("folder");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("payload"), vec![9u8; 128 * 1024]).unwrap();
+
+        let monitor = CancelOnDirectoryCompletion { cancelled: AtomicBool::new(false) };
+        let error = move_path(&src, &dst, &monitor).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(src.join("payload").is_file(), "original source must survive");
+        assert!(!dst.exists(), "completed destination copy must be cleaned up");
+
+        fs::remove_dir_all(&src_dir).unwrap();
+        fs::remove_dir_all(&dst_dir).unwrap();
     }
 
     #[test]
