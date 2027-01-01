@@ -3153,6 +3153,18 @@ fn append_image_preview(body: &gtk::Box, path: &Path) {
     });
 }
 
+fn preview_mime_type(path: &Path) -> String {
+    use std::io::Read;
+    let mut sample = [0u8; 16 * 1024];
+    let length = std::fs::File::open(path)
+        .and_then(|mut file| file.read(&mut sample))
+        .unwrap_or(0);
+    let (content_type, _) = gtk::gio::content_type_guess(Some(path), Some(&sample[..length]));
+    gtk::gio::content_type_get_mime_type(&content_type)
+        .map(|mime| mime.to_string())
+        .unwrap_or_default()
+}
+
 fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     if parse_archive_location(path).is_some() {
         preview_archive_member(parent.upcast_ref(), path);
@@ -3189,13 +3201,17 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     body.set_vexpand(true);
 
     let extension = listing::extension(name);
+    let mime = preview_mime_type(path);
     let is_pdf = extension == "pdf";
     let is_epub = extension == "epub";
     let is_office = is_office_preview_extension(&extension);
     let is_markdown = matches!(extension.as_str(), "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "rmd" | "qmd");
     let is_gif = extension == "gif";
-    let is_audio = listing::is_audio_ext(&extension);
-    let is_video = !is_audio && !is_gif && listing::is_video_file(path);
+    let is_audio = listing::is_audio_ext(&extension) || mime.starts_with("audio/");
+    let is_video = !is_audio && !is_gif && (
+        listing::is_video_file(path)
+            || (mime.starts_with("video/") && !matches!(extension.as_str(), "ts" | "mts"))
+    );
     if is_pdf {
         append_pdf_preview(&body, path);
     } else if is_epub {
@@ -3211,7 +3227,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     } else if is_audio || is_video || is_gif {
         append_media_preview(&body, path, is_audio, is_gif);
     } else {
-        let image_file = is_previewable_image(name);
+        let image_file = is_previewable_image(name) || mime.starts_with("image/");
     if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_IMAGE_PREVIEW_BYTES) {
         append_image_preview(&body, path);
     } else {
