@@ -1,20 +1,18 @@
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
-static GLYPHS: OnceLock<HashMap<&'static str, u32>> = OnceLock::new();
+static GLYPHS: OnceLock<HashMap<String, u32>> = OnceLock::new();
 
 pub const WEIGHTS: [&str; 6] = ["regular", "bold", "fill", "duotone", "light", "thin"];
 
-pub fn glyphs() -> &'static HashMap<&'static str, u32> {
+pub fn glyphs() -> &'static HashMap<String, u32> {
     GLYPHS.get_or_init(|| {
         let source = include_str!("../assets/phosphor-glyphs.json");
         let values: HashMap<String, u32> = serde_json::from_str(source)
             .expect("bundled Phosphor glyph map must be valid JSON");
-        values.into_iter().map(|(name, codepoint)| {
-            (Box::leak(name.into_boxed_str()) as &'static str, codepoint)
-        }).collect()
+        values
     })
 }
 
@@ -58,9 +56,8 @@ pub fn register_fonts() -> usize {
     use std::sync::atomic::{AtomicBool, Ordering};
     static REGISTERED: AtomicBool = AtomicBool::new(false);
     if REGISTERED.swap(true, Ordering::AcqRel) { return 0; }
-    let Some(config) = (unsafe { FcConfigGetCurrent() }).cast::<std::ffi::c_void>().into() else {
-        return 0;
-    };
+    let config = unsafe { FcConfigGetCurrent() };
+    if config.is_null() { return 0; }
     let mut count = 0;
     for path in font_paths().into_iter().filter(|path| path.is_file()) {
         let Ok(path) = CString::new(path.as_os_str().as_bytes()) else { continue };
