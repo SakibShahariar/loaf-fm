@@ -2853,6 +2853,7 @@ fn choose_transfer_destination(
             };
 
             let mut transfers = Vec::new();
+            let mut reserved_destinations = std::collections::HashSet::<PathBuf>::new();
             let mut skipped = 0usize;
             for source in &sources {
                 if is_move && source.parent() == Some(destination_dir.as_path()) {
@@ -2863,7 +2864,16 @@ fn choose_transfer_destination(
                     skipped += 1;
                     continue;
                 };
-                let destination = loaf_core::fsops::unique_name(&destination_dir, name);
+                // Reserve names while planning: two selected files from
+                // different folders can have the same basename, and neither
+                // destination exists yet to make unique_name() notice the
+                // first planned transfer.
+                let destination = loaf_core::fsops::unique_name_avoiding(
+                    &destination_dir,
+                    name,
+                    &|candidate| reserved_destinations.contains(candidate),
+                );
+                reserved_destinations.insert(destination.clone());
                 transfers.push((source.clone(), destination));
             }
 
