@@ -5866,6 +5866,11 @@ fn render_disk_usage_focus(
         ));
         breadcrumbs_box.append(&button);
     }
+    let unreadable_suffix = if focus.error_count > 0 {
+        format!(" · {} unreadable items", focus.error_count)
+    } else {
+        String::new()
+    };
     metrics.set_text(&format!(
         "{} · {} allocated · {} logical · {} files · {} folders{}",
         focus.path.display(),
@@ -5873,7 +5878,7 @@ fn render_disk_usage_focus(
         format_size(focus.logical),
         focus.files,
         focus.directories,
-        if focus.error_count > 0 { &format!(" · {} unreadable items", focus.error_count) } else { "" }
+        unreadable_suffix
     ));
     while let Some(child) = entries_box.first_child() { entries_box.remove(&child); }
     for entry in &focus.entries {
@@ -5921,11 +5926,12 @@ fn render_disk_usage_focus(
         item.append(&bar);
         entries_box.append(&item);
     }
-    status.set_text(if focus.error_count > 0 {
-        &format!("Analysis complete with {} unreadable item(s) skipped.", focus.error_count)
+    let status_message = if focus.error_count > 0 {
+        format!("Analysis complete with {} unreadable item(s) skipped.", focus.error_count)
     } else {
-        "Cached allocation tree · select a directory ring, breadcrumb, or folder row to drill down."
-    });
+        "Cached allocation tree · select a directory ring, breadcrumb, or folder row to drill down.".to_string()
+    };
+    status.set_text(&status_message);
     chart.queue_draw();
 }
 
@@ -7426,7 +7432,7 @@ fn show_properties_dialog(
     let disk_tree: Rc<RefCell<Option<Rc<disk_usage::DiskUsageTree>>>> = Rc::new(RefCell::new(None));
     let focus_data: Rc<RefCell<Option<disk_usage::Focus>>> = Rc::new(RefCell::new(None));
     let selected_ring: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
-    let scan_cancelled = Rc::new(std::sync::atomic::AtomicBool::new(false));
+    let scan_cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
         let data = focus_data.clone();
         let selected = selected_ring.clone();
