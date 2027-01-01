@@ -22,7 +22,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 |---|---|---|
 | `src/fsops.rs`, `src/transfer.rs` | Partial | Copy/move/trash and basic conflict handling exist; integrate full operation lifecycle, progress, pause/resume/cancel/reset, rollback, undo/redo, queueing, and error aggregation. |
 | `qml/OperationsPanel.qml` | Not started | Persistent operation cards, aggregate progress, pause/resume, cancel, reset, details, and lifecycle behavior across app hide/restart. |
-| Rename and `qml/BatchRenameDialog.qml` | Partial | Single rename exists; implement find/replace, regex, pattern numbering, case conversion, previews, collision validation, and safe batch execution. |
+| Rename and `qml/BatchRenameDialog.qml` | Partial | Single rename and batch find/replace, regex, numbered patterns, case conversion, previews, collision validation, and rollback-safe execution exist; finish parity for validation details, undo/redo integration, selection edge cases, and exact messages. |
 | `src/trash.rs` | Partial | Trash view, restore, permanent delete, and empty-trash confirmation exist; match multi-select restore/delete, trash metadata, volume trash, empty-trash safeguards, and edge cases. |
 | `src/archive.rs`, `src/zip*.rs`, `src/opened.rs` | Not started | Browse, extract, create, update, password-protected archives, member operations, open-archive recovery, and conflict workflows. |
 | Create/template operations | Partial | New folder exists; create file, templates, duplicate, links, and all Qt validations remain. |
