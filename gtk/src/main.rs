@@ -4176,6 +4176,10 @@ fn render_files(
         properties_button.add_css_class("flat");
         properties_button.set_visible(!nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&properties_button);
+        let copy_path_button = gtk::Button::with_label("Copy Path");
+        copy_path_button.add_css_class("flat");
+        copy_path_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
+        menu.append(&copy_path_button);
         let browse_archive_button = gtk::Button::with_label("Browse Archive");
         browse_archive_button.add_css_class("flat");
         browse_archive_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(&path));
@@ -4302,6 +4306,23 @@ fn render_files(
             if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
                 show_properties_dialog(&window, &properties_target);
             }
+        });
+        let copy_path_target = target.clone();
+        let copy_path_nav = nav_weak.clone();
+        let copy_path_status = status_ref.clone();
+        copy_path_button.connect_clicked(move |_| {
+            let mut paths = if let Some(nav) = copy_path_nav.upgrade() {
+                let state = nav.borrow();
+                if state.view.selected_paths().contains(&copy_path_target) {
+                    state.view.selected_paths().iter().cloned().collect::<Vec<_>>()
+                } else {
+                    vec![copy_path_target.clone()]
+                }
+            } else {
+                vec![copy_path_target.clone()]
+            };
+            paths.sort();
+            copy_paths_to_clipboard(&paths, &copy_path_status);
         });
         let open_with_target = target.clone();
         let open_with_nav = nav_weak.clone();
@@ -4711,6 +4732,8 @@ fn attach_grid_actions(
     menu.set_margin_end(6);
     let properties_button = gtk::Button::with_label("Properties…");
     properties_button.set_visible(!nav.borrow().current.to_string_lossy().starts_with("archive://"));
+    let copy_path_button = gtk::Button::with_label("Copy Path");
+    copy_path_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let browse_archive_button = gtk::Button::with_label("Browse Archive");
     browse_archive_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let open_with_button = gtk::Button::with_label("Open With…");
@@ -4732,7 +4755,7 @@ fn attach_grid_actions(
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &create_link_button, &duplicate_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &copy_path_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &create_link_button, &duplicate_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -4816,6 +4839,23 @@ fn attach_grid_actions(
         if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
             show_properties_dialog(&window, &properties_target);
         }
+    });
+    let copy_path_target = target.to_path_buf();
+    let copy_path_nav = nav_weak.clone();
+    let copy_path_status = status_ref.clone();
+    copy_path_button.connect_clicked(move |_| {
+        let mut paths = if let Some(nav) = copy_path_nav.upgrade() {
+            let state = nav.borrow();
+            if state.view.selected_paths().contains(&copy_path_target) {
+                state.view.selected_paths().iter().cloned().collect::<Vec<_>>()
+            } else {
+                vec![copy_path_target.clone()]
+            }
+        } else {
+            vec![copy_path_target.clone()]
+        };
+        paths.sort();
+        copy_paths_to_clipboard(&paths, &copy_path_status);
     });
     let open_with_target = target.to_path_buf();
     let open_with_nav = nav_weak.clone();
@@ -6675,6 +6715,23 @@ impl loaf_core::fsops::Monitor for GtkTransferMonitor {
     }
 }
 
+
+fn copy_paths_to_clipboard(paths: &[PathBuf], status: &gtk::Label) {
+    if paths.is_empty() {
+        status.set_text("No path to copy");
+        return;
+    }
+    let text = paths.iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if let Some(display) = gtk::gdk::Display::default() {
+        display.clipboard().set_text(&text);
+        status.set_text(if paths.len() == 1 { "Path copied" } else { "Paths copied" });
+    } else {
+        status.set_text("The desktop clipboard is unavailable");
+    }
+}
 
 fn copy_selection_to_clipboard(
     nav: &Rc<RefCell<Navigation>>,
