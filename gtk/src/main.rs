@@ -6415,6 +6415,160 @@ impl loaf_core::fsops::Monitor for GtkTransferMonitor {
 }
 
 
+fn copy_selection_to_clipboard(
+    nav: &Rc<RefCell<Navigation>>,
+    clipboard: &Rc<RefCell<Option<FileClipboard>>>,
+    cut: bool,
+    status: &gtk::Label,
+) {
+    let mut paths: Vec<PathBuf> = nav.borrow().view.selected_paths().iter().cloned().collect();
+    paths.sort();
+    if paths.is_empty() {
+        status.set_text("Select one or more items first");
+        return;
+    }
+    let count = paths.len();
+    // Publish the standard freedesktop URI-list plus GNOME's operation-aware
+    // clipboard target. This makes Copy/Cut interoperable with other file apps.
+    let uris = paths.iter()
+        .map(|path| gtk::gio::File::for_path(path).uri())
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    let gnome_payload = format!(
+        "{}\n{}\n",
+        if cut { "cut" } else { "copy" },
+        uris.replace("\r\n", "\n")
+    );
+    let uri_provider = gtk::gdk::ContentProvider::for_bytes(
+        "text/uri-list",
+        &gtk::glib::Bytes::from(uris.as_bytes()),
+    );
+    let gnome_provider = gtk::gdk::ContentProvider::for_bytes(
+        "x-special/gnome-copied-files",
+        &gtk::glib::Bytes::from(gnome_payload.as_bytes()),
+    );
+    let providers = [uri_provider, gnome_provider];
+    let provider = gtk::gdk::ContentProvider::new_union(&providers);
+    if let Some(display) = gtk::gdk::Display::default() {
+        if let Err(error) = display.clipboard().set_content(Some(&provider)) {
+            status.set_text(&format!("Could not publish desktop clipboard: {error}"));
+            return;
+        }
+    }
+    *clipboard.borrow_mut() = Some(FileClipboard { paths, cut });
+    status.set_text(&format!(
+        "{} {count} item(s) — paste into a destination folder",
+        if cut { "Cut" } else { "Copied" }
+    ));
+}
+
+fn paste_clipboard_into(
+    parent: &gtk::Window,
+    clipboard: &Rc<RefCell<Option<FileClipboard>>>,
+    target_nav: &Rc<RefCell<Navigation>>,
+    target_list: &gtk::ListBox,
+    target_entry: &gtk::Entry,
+    target_status: &gtk::Label,
+    other_nav: &Rc<RefCell<Navigation>>,
+    other_list: &gtk::ListBox,
+    other_entry: &gtk::Entry,
+    other_status: &gtk::Label,
+) {
+    let Some(payload) = clipboard.borrow().clone() else {
+        target_status.set_text("The file clipboard is empty");
+        return;
+    };
+    let destination_dir = target_nav.borrow().current.clone();
+    if !destination_dir.is_dir() {
+        target_status.set_text("The destination folder is no longer available");
+        return;
+    }
+
+    let mut reserved = std::collections::HashSet::<PathBuf>::new();
+    let mut transfers = Vec::new();
+    let mut skipped = 0usize;
+    for source in &payload.paths {
+        if !source.exists() {
+            skipped += 1;
+            continue;
+        }
+        if payload.cut && source.parent() == Some(destination_dir.as_path()) {
+            skipped += 1;
+            continue;
+        }
+        if source == &destination_dir || destination_dir.starts_with(source) {
+            skipped += 1;
+            continue;
+        }
+        let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
+            skipped += 1;
+            continue;
+        };
+        let destination = loaf_core::fsops::unique_name_avoiding(
+            &destination_dir,
+            name,
+            &|candidate| reserved.contains(candidate),
+        );
+        reserved.insert(destination.clone());
+        transfers.push((source.clone(), destination));
+    }
+    if transfers.is_empty() {
+        target_status.set_text(if skipped > 0 {
+            "Nothing to paste; all clipboard items were skipped"
+        } else {
+            "Nothing to paste"
+        });
+        return;
+    }
+
+    let source_paths = payload.paths.clone();
+    let cut = payload.cut;
+    let target_nav_refresh = target_nav.clone();
+    let target_list_refresh = target_list.clone();
+    let target_entry_refresh = target_entry.clone();
+    let target_status_refresh = target_status.clone();
+    let other_nav_refresh = other_nav.clone();
+    let other_list_refresh = other_list.clone();
+    let other_entry_refresh = other_entry.clone();
+    let other_status_refresh = other_status.clone();
+    let clipboard_after = clipboard.clone();
+    let destination_refresh = destination_dir.clone();
+    start_transfer_with_progress(
+        parent,
+        transfers,
+        cut,
+        skipped,
+        move |completed, failed, skipped, cancelled, error| {
+            if cut && !cancelled && failed == 0 {
+                clipboard_after.borrow_mut().take();
+            }
+            let refresh_pane = |nav: &Rc<RefCell<Navigation>>, list: &gtk::ListBox,
+                                entry: &gtk::Entry, status: &gtk::Label| {
+                let current = nav.borrow().current.clone();
+                if current == destination_refresh
+                    || (cut && source_paths.iter().any(|path| path.parent() == Some(current.as_path())))
+                {
+                    populate_files(list, &current, nav, entry, status);
+                }
+            };
+            refresh_pane(&target_nav_refresh, &target_list_refresh, &target_entry_refresh, &target_status_refresh);
+            refresh_pane(&other_nav_refresh, &other_list_refresh, &other_entry_refresh, &other_status_refresh);
+            let action = if cut { "Moved" } else { "Copied" };
+            let summary = if cancelled {
+                format!("{action} {completed} item(s); operation cancelled")
+            } else if failed > 0 {
+                format!("{action} {completed} item(s), {failed} failed, {skipped} skipped")
+            } else {
+                format!("{action} {completed} item(s), {skipped} skipped")
+            };
+            target_status_refresh.set_text(&summary);
+            if failed > 0 {
+                other_status_refresh.set_text(&error.unwrap_or_else(|| summary.clone()));
+            }
+        },
+    );
+}
+
 fn start_transfer_with_progress(
     parent: &gtk::Window,
     transfers: Vec<(PathBuf, PathBuf)>,
