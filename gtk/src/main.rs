@@ -3918,11 +3918,14 @@ fn show_permanent_delete_dialog(
 }
 
 fn trash_action_paths(target: &Path, selected: &[PathBuf]) -> Vec<PathBuf> {
-    if selected.len() > 1 && selected.iter().any(|path| path == target) {
+    let mut paths = if selected.len() > 1 && selected.iter().any(|path| path == target) {
         selected.to_vec()
     } else {
         vec![target.to_path_buf()]
-    }
+    };
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 fn run_trash_items_action(
