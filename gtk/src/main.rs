@@ -5536,6 +5536,47 @@ fn request_pdf_page(
     });
 }
 
+fn pdf_matching_pages(extracted_text: &str, query: &str) -> Vec<u32> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() { return Vec::new(); }
+    extracted_text.split('\u{000c}').enumerate()
+        .filter_map(|(index, page)| page.to_lowercase().contains(&needle).then_some(index as u32 + 1))
+        .collect()
+}
+
+fn pdf_match_index_after_move(current: usize, length: usize, delta: isize) -> usize {
+    if length == 0 { return 0; }
+    (current as isize + delta).rem_euclid(length as isize) as usize
+}
+
+fn navigate_pdf_match(
+    delta: isize,
+    path: &Path,
+    matches: &Rc<RefCell<Vec<u32>>>,
+    match_index: &Rc<Cell<usize>>,
+    current_page: &Rc<Cell<u32>>,
+    picture: &gtk::Picture,
+    page_label: &gtk::Label,
+    status: &gtk::Label,
+    page_count: &Rc<Cell<u32>>,
+    previous: &gtk::Button,
+    next: &gtk::Button,
+    render_width: &Rc<Cell<u32>>,
+    match_label: &gtk::Label,
+) {
+    let pages = matches.borrow();
+    if pages.is_empty() { return; }
+    let index = pdf_match_index_after_move(match_index.get(), pages.len(), delta);
+    match_index.set(index);
+    let page = pages[index];
+    current_page.set(page);
+    match_label.set_text(&format!("{} / {}", index + 1, pages.len()));
+    request_pdf_page(
+        path.to_path_buf(), page, picture.clone(), page_label.clone(), status.clone(),
+        page_count.clone(), previous.clone(), next.clone(), render_width.get(),
+    );
+}
+
 fn pdf_fit_width_render_size(viewport_width: i32) -> u32 {
     viewport_width.saturating_sub(32).clamp(700, 2800) as u32
 }
@@ -5567,6 +5608,22 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     toolbar.append(&zoom_in);
     toolbar.append(&zoom_reset);
     toolbar.append(&fit_width);
+    let search_toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let search_entry = gtk::SearchEntry::new();
+    search_entry.set_placeholder_text(Some("Find text in PDF"));
+    search_entry.set_width_chars(24);
+    let find_button = gtk::Button::with_label("Find");
+    let previous_match = gtk::Button::with_label("Previous match");
+    previous_match.set_sensitive(false);
+    let match_label = gtk::Label::new(Some("No matches"));
+    match_label.add_css_class("numeric");
+    let next_match = gtk::Button::with_label("Next match");
+    next_match.set_sensitive(false);
+    search_toolbar.append(&search_entry);
+    search_toolbar.append(&find_button);
+    search_toolbar.append(&previous_match);
+    search_toolbar.append(&match_label);
+    search_toolbar.append(&next_match);
 
     let status = gtk::Label::new(Some("Preparing PDF preview…"));
     status.add_css_class("dim-label");
@@ -5583,12 +5640,153 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
         .child(&picture)
         .build();
     body.append(&toolbar);
+    body.append(&search_toolbar);
     body.append(&status);
     body.append(&scroll);
 
     let current_page = Rc::new(Cell::new(1u32));
     let page_count = Rc::new(Cell::new(0u32));
     let render_width = Rc::new(Cell::new(1400u32));
+    let matching_pages = Rc::new(RefCell::new(Vec::<u32>::new()));
+    let match_index = Rc::new(Cell::new(0usize));
+    let search_generation = Rc::new(Cell::new(0u64));
+    {
+        let path = path.to_path_buf();
+        let query_entry = search_entry.clone();
+        let status = status.clone();
+        let generation = search_generation.clone();
+        let matches = matching_pages.clone();
+        let match_index = match_index.clone();
+        let current = current_page.clone();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let page_count = page_count.clone();
+        let previous = previous.clone();
+        let next = next.clone();
+        let width = render_width.clone();
+        let match_label = match_label.clone();
+        let previous_match = previous_match.clone();
+        let next_match = next_match.clone();
+        find_button.connect_clicked(move |_| {
+            let query = query_entry.text().to_string();
+            if query.trim().is_empty() {
+                status.set_text("Enter text to search for");
+                return;
+            }
+            let request_id = generation.get().wrapping_add(1);
+            generation.set(request_id);
+            status.set_text("Searching PDF text…");
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let worker_path = path.clone();
+            let worker_query = query.clone();
+            std::thread::spawn(move || {
+                let result = std::process::Command::new("pdftotext")
+                    .args(["-layout"])
+                    .arg(&worker_path)
+                    .arg("-")
+                    .output()
+                    .map_err(|error| format!("PDF text search requires Poppler pdftotext: {error}"))
+                    .and_then(|output| {
+                        if !output.status.success() {
+                            return Err(String::from_utf8_lossy(&output.stderr).lines().last()
+                                .unwrap_or("Could not extract searchable PDF text").to_string());
+                        }
+                        let text = String::from_utf8_lossy(&output.stdout);
+                        Ok(pdf_matching_pages(&text, &worker_query))
+                    });
+                let _ = sender.send(result);
+            });
+            let generation = generation.clone();
+            let matches = matches.clone();
+            let match_index = match_index.clone();
+            let current = current.clone();
+            let picture = picture.clone();
+            let page_label = page_label.clone();
+            let status = status.clone();
+            let page_count = page_count.clone();
+            let previous = previous.clone();
+            let next = next.clone();
+            let width = width.clone();
+            let match_label = match_label.clone();
+            let previous_match = previous_match.clone();
+            let next_match = next_match.clone();
+            let query = query.clone();
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                if generation.get() != request_id {
+                    return gtk::glib::ControlFlow::Break;
+                }
+                match receiver.try_recv() {
+                    Ok(Ok(found)) => {
+                        *matches.borrow_mut() = found;
+                        match_index.set(0);
+                        let found_count = matches.borrow().len();
+                        previous_match.set_sensitive(found_count > 1);
+                        next_match.set_sensitive(found_count > 1);
+                        if found_count == 0 {
+                            match_label.set_text("No matches");
+                            status.set_text(&format!("No matches for “{query}”"));
+                        } else {
+                            let page = matches.borrow()[0];
+                            current.set(page);
+                            match_label.set_text(&format!("1 / {found_count}"));
+                            status.set_text(&format!("Found matches on {found_count} page(s)"));
+                            request_pdf_page(
+                                path.clone(), page, picture.clone(), page_label.clone(), status.clone(),
+                                page_count.clone(), previous.clone(), next.clone(), width.get(),
+                            );
+                        }
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        status.set_text(&error);
+                        match_label.set_text("Search unavailable");
+                        previous_match.set_sensitive(false);
+                        next_match.set_sensitive(false);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        status.set_text("PDF text search stopped unexpectedly");
+                        gtk::glib::ControlFlow::Break
+                    }
+                }
+            });
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let matches = matching_pages.clone();
+        let match_index = match_index.clone();
+        let current = current_page.clone();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let page_count = page_count.clone();
+        let previous = previous.clone();
+        let next = next.clone();
+        let width = render_width.clone();
+        let label = match_label.clone();
+        previous_match.connect_clicked(move |_| {
+            navigate_pdf_match(-1, &path, &matches, &match_index, &current, &picture, &page_label, &status, &page_count, &previous, &next, &width, &label);
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let matches = matching_pages.clone();
+        let match_index = match_index.clone();
+        let current = current_page.clone();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let page_count = page_count.clone();
+        let previous = previous.clone();
+        let next = next.clone();
+        let width = render_width.clone();
+        let label = match_label.clone();
+        next_match.connect_clicked(move |_| {
+            navigate_pdf_match(1, &path, &matches, &match_index, &current, &picture, &page_label, &status, &page_count, &previous, &next, &width, &label);
+        });
+    }
     {
         let path = path.to_path_buf();
         let picture = picture.clone();
@@ -13336,6 +13534,23 @@ mod tests {
         ];
         assert_eq!(archive_preview_children(&entries, "").len(), 1);
         assert_eq!(archive_preview_children(&entries, "/folder/").len(), 1);
+    }
+
+    #[test]
+    fn pdf_text_search_returns_matching_page_numbers_case_insensitively() {
+        let text = "first PAGE\u{000c}Second page has Needle\u{000c}needle again\u{000c}";
+        assert_eq!(pdf_matching_pages(text, "needle"), vec![2, 3]);
+        assert_eq!(pdf_matching_pages(text, " FIRST "), vec![1]);
+        assert!(pdf_matching_pages(text, "missing").is_empty());
+        assert!(pdf_matching_pages(text, "   ").is_empty());
+    }
+
+    #[test]
+    fn pdf_match_navigation_wraps_in_both_directions() {
+        assert_eq!(pdf_match_index_after_move(0, 3, -1), 2);
+        assert_eq!(pdf_match_index_after_move(2, 3, 1), 0);
+        assert_eq!(pdf_match_index_after_move(1, 3, 1), 2);
+        assert_eq!(pdf_match_index_after_move(0, 0, 1), 0);
     }
 
     #[test]
