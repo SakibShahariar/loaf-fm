@@ -6621,6 +6621,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     dialog.present();
 
     let path = path.to_path_buf();
+    let (content_type, _) = gtk::gio::content_type_guess(Some(&path), None);
     let (sender, receiver) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
         let text = match std::fs::symlink_metadata(&path) {
@@ -6638,6 +6639,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                     format!("Type: {kind}"),
                     format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display()),
                     format!("Full path: {}", path.display()),
+                    format!("Content type: {content_type}"),
                 ];
                 if metadata.is_file() {
                     lines.push(format!("Size: {} bytes ({})", metadata.len(), format_size(metadata.len())));
