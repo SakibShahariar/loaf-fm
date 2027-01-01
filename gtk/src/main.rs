@@ -43,6 +43,9 @@ struct Navigation {
     tab_ids: Vec<u64>,
     next_tab_id: u64,
     active_tab: usize,
+    // Each pane owns its scan generation so a rapid navigation cancels only
+    // that pane's obsolete directory read, never the other pane's scan.
+    scan_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -2225,14 +2228,20 @@ fn populate_files(
     let request_id = NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let request_key = format!("loaf-load-{request_id}");
     list.set_widget_name(&request_key);
+    let scan_generation = nav.borrow().scan_generation.clone();
+    scan_generation.store(request_id, std::sync::atomic::Ordering::Relaxed);
 
     // Scanning can touch slow network mounts. Keep filesystem work off the GTK
-    // thread and only construct widgets after the worker returns.
+    // thread and cancel a superseded scan so rapid navigation does not leave
+    // background workers walking directories the user has already left.
     let directory = directory.to_path_buf();
     let worker_directory = directory.clone();
+    let worker_generation = scan_generation.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let result = listing::scan(&worker_directory, &|| false).map(|mut items| {
+        let result = listing::scan(&worker_directory, &|| {
+            worker_generation.load(std::sync::atomic::Ordering::Relaxed) != request_id
+        }).map(|mut items| {
             // Keep directories first and preserve the same natural order as Qt.
             items.sort_by(|a, b| {
                 a.is_dir
@@ -2272,7 +2281,11 @@ fn populate_files(
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                status.set_text("Folder scan stopped unexpectedly");
+                if nav.borrow().current == directory
+                    && list.widget_name() == request_key_for_result
+                {
+                    status.set_text("Folder scan stopped unexpectedly");
+                }
                 gtk::glib::ControlFlow::Break
             }
         }
