@@ -3917,6 +3917,72 @@ fn show_permanent_delete_dialog(
     dialog.present();
 }
 
+fn run_trash_items_action(
+    paths: Vec<PathBuf>,
+    restore: bool,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let mut unique = paths;
+    unique.sort();
+    unique.dedup();
+    if unique.is_empty() {
+        return;
+    }
+    let total = unique.len();
+    let (sender, receiver) = std::sync::mpsc::channel::<(usize, Vec<String>)>();
+    status.set_text(if restore { "Restoring selected items…" } else { "Deleting selected items…" });
+    std::thread::spawn(move || {
+        let mut completed = 0usize;
+        let mut failures = Vec::new();
+        for path in unique {
+            let result = match loaf_core::trash::lookup(&path) {
+                Some(item) if restore => loaf_core::trash::restore(&item).map(|_| ()),
+                Some(item) => loaf_core::trash::erase(&item),
+                None => Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Trash entry no longer exists",
+                )),
+            };
+            match result {
+                Ok(()) => completed += 1,
+                Err(error) => failures.push(format!("{}: {error}", path.display())),
+            }
+        }
+        let _ = sender.send((completed, failures));
+    });
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+        match receiver.try_recv() {
+            Ok((completed, failures)) => {
+                nav.borrow_mut().view.clear_selection();
+                populate_trash(&list, &nav, &location, &status);
+                let action = if restore { "Restored" } else { "Permanently deleted" };
+                if failures.is_empty() {
+                    status.set_text(&format!("{action} {completed} of {total} item(s)"));
+                } else {
+                    status.set_text(&format!(
+                        "{action} {completed} of {total} item(s); {} failed: {}",
+                        failures.len(),
+                        failures.join("; ")
+                    ));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Trash operation stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn run_trash_item_action(
     target: &Path,
     restore: bool,
@@ -4846,7 +4912,16 @@ fn render_files(
         let restore_status = status_ref.clone();
         restore_button.connect_clicked(move |_| {
             if let (Some(nav), Some(list)) = (restore_nav.upgrade(), restore_list.upgrade()) {
-                run_trash_item_action(&restore_target, true, &nav, &list, &restore_location, &restore_status);
+                let paths = {
+                    let state = nav.borrow();
+                    let selected = state.view.selected_paths();
+                    if selected.len() > 1 && selected.contains(&restore_target) {
+                        selected.clone()
+                    } else {
+                        vec![restore_target.clone()]
+                    }
+                };
+                run_trash_items_action(paths, true, &nav, &list, &restore_location, &restore_status);
             }
         });
         let delete_target = target.clone();
@@ -5286,7 +5361,16 @@ fn attach_grid_actions(
     let restore_status = status_ref.clone();
     restore_button.connect_clicked(move |_| {
         if let (Some(nav), Some(list)) = (restore_nav.upgrade(), restore_list.upgrade()) {
-            run_trash_item_action(&restore_target, true, &nav, &list, &restore_location, &restore_status);
+            let paths = {
+                let state = nav.borrow();
+                let selected = state.view.selected_paths();
+                if selected.len() > 1 && selected.contains(&restore_target) {
+                    selected.clone()
+                } else {
+                    vec![restore_target.clone()]
+                }
+            };
+            run_trash_items_action(paths, true, &nav, &list, &restore_location, &restore_status);
         }
     });
     let delete_target = target.clone();
