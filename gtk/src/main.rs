@@ -3290,13 +3290,13 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
         let page_label = page_label.clone();
         let status = status.clone();
         let count = page_count.clone();
-        let previous = previous.clone();
-        let next = next.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
         let current = current_page.clone();
         previous.connect_clicked(move |_| {
             let page = current.get().saturating_sub(1).max(1);
             current.set(page);
-            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous.clone(), next.clone());
+            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone());
         });
     }
     {
@@ -3305,13 +3305,13 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
         let page_label = page_label.clone();
         let status = status.clone();
         let count = page_count.clone();
-        let previous = previous.clone();
-        let next = next.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
         let current = current_page.clone();
         next.connect_clicked(move |_| {
             let page = (current.get() + 1).min(count.get().max(1));
             current.set(page);
-            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous.clone(), next.clone());
+            request_pdf_page(path.clone(), page, picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone());
         });
     }
     request_pdf_page(path.to_path_buf(), 1, picture, page_label, status, page_count, previous, next);
