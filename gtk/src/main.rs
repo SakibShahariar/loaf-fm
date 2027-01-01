@@ -163,7 +163,7 @@ fn build_ui(app: &adw::Application) {
         let clipboard_state = file_clipboard.clone();
         let primary_nav = navigation.clone();
         display.clipboard().connect_changed(move |system_clipboard| {
-            if !system_clipboard.is_local() {
+            if !is_loaf_file_clipboard(system_clipboard) {
                 clipboard_state.borrow_mut().take();
                 primary_nav.borrow_mut().cut_paths.clear();
             }
@@ -966,7 +966,7 @@ fn build_ui(app: &adw::Application) {
     if let Some(display) = gtk::gdk::Display::default() {
         let secondary_nav_for_clipboard = secondary_nav.clone();
         display.clipboard().connect_changed(move |system_clipboard| {
-            if !system_clipboard.is_local() {
+            if !is_loaf_file_clipboard(system_clipboard) {
                 secondary_nav_for_clipboard.borrow_mut().cut_paths.clear();
             }
         });
@@ -6819,6 +6819,13 @@ impl loaf_core::fsops::Monitor for GtkTransferMonitor {
     }
 }
 
+
+fn is_loaf_file_clipboard(clipboard: &gtk::gdk::Clipboard) -> bool {
+    let formats = clipboard.formats();
+    clipboard.is_local()
+        && formats.contain_mime_type("text/uri-list")
+        && formats.contain_mime_type("x-special/gnome-copied-files")
+}
 
 fn copy_paths_to_clipboard(paths: &[PathBuf], status: &gtk::Label) {
     if paths.is_empty() {
