@@ -4482,11 +4482,13 @@ fn render_files(
     let total = items.len();
     let count = visible_paths.len();
     let custom_icons = load_custom_icon_map();
+    let type_icons = load_file_type_icon_map();
     for entry in items {
         let path = PathBuf::from(&entry.path);
         let custom_icon = custom_icons.get(&entry.path).cloned()
             .filter(|icon| icon.starts_with("theme:") || Path::new(icon).is_file());
         let is_dir = entry.is_dir;
+        let type_icon = file_type_icon_key(&path, is_dir).and_then(|key| type_icons.get(&key).cloned());
         let name = entry.name.clone();
 
         let row = gtk::ListBoxRow::new();
@@ -4511,6 +4513,8 @@ fn render_files(
             } else {
                 gtk::Image::from_file(icon)
             }
+        } else if let Some(icon) = type_icon.as_deref() {
+            gtk::Image::from_icon_name(icon)
         } else {
             gtk::Image::from_icon_name(entry.system_icon)
         };
@@ -5002,6 +5006,14 @@ fn render_files(
                     picture.set_tooltip_text(Some("Custom image icon"));
                     picture.upcast()
                 }
+            } else if let Some(icon_name) = type_icon.as_deref() {
+                let icon = gtk::Image::from_icon_name(icon_name);
+                icon.set_pixel_size((56.0 * zoom).round() as i32);
+                icon.set_halign(gtk::Align::Center);
+                icon.set_valign(gtk::Align::Center);
+                icon.set_vexpand(true);
+                icon.set_tooltip_text(Some("File type icon override"));
+                icon.upcast()
             } else if supports_preview {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
                 picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
@@ -6136,6 +6148,61 @@ fn calculate_directory_allocated_size(root: &Path) -> u64 {
 }
 
 
+
+fn file_type_icon_map_path() -> PathBuf {
+    loaf_core::util::config_home().join("loaf-gtk/file-type-icons.json")
+}
+
+fn load_file_type_icon_map() -> std::collections::HashMap<String, String> {
+    std::fs::read(file_type_icon_map_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn file_type_icon_key(path: &Path, is_dir: bool) -> Option<String> {
+    if is_dir { return Some("folder".into()); }
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let group = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "svg" | "avif" | "heic" => "image",
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" | "mpeg" | "mpg" => "video",
+        "mp3" | "flac" | "ogg" | "opus" | "wav" | "m4a" | "aac" | "wma" => "audio",
+        "pdf" => "pdf",
+        "odt" | "doc" | "docx" | "rtf" => "document",
+        "ods" | "xls" | "xlsx" | "csv" => "spreadsheet",
+        "odp" | "ppt" | "pptx" => "presentation",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" | "zst" => "archive",
+        "rs" | "c" | "h" | "cpp" | "hpp" | "py" | "js" | "ts" | "jsx" | "tsx" | "qml" | "html" | "css" | "sh" | "toml" | "json" | "yaml" | "yml" | "xml" => "code",
+        "txt" | "md" | "markdown" | "log" => "text",
+        _ => return Some(format!("extension:{ext}")),
+    };
+    Some(group.into())
+}
+
+fn set_file_type_icon(key: &str, icon_name: &str) -> Result<(), String> {
+    if key.is_empty() || icon_name.is_empty() || icon_name.contains('/') || icon_name.contains('\\') {
+        return Err("Invalid file type icon selection.".into());
+    }
+    let display = gtk::gdk::Display::default().ok_or("No display is available")?;
+    if !gtk::IconTheme::for_display(&display).has_icon(icon_name) {
+        return Err("That icon is no longer available in the current icon theme.".into());
+    }
+    let mut icons = load_file_type_icon_map();
+    icons.insert(key.to_string(), icon_name.to_string());
+    let path = file_type_icon_map_path();
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    let bytes = serde_json::to_vec_pretty(&icons).map_err(|e| e.to_string())?;
+    loaf_core::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())
+}
+
+fn clear_file_type_icon(key: &str) -> Result<(), String> {
+    let mut icons = load_file_type_icon_map();
+    icons.remove(key);
+    let path = file_type_icon_map_path();
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    let bytes = serde_json::to_vec_pretty(&icons).map_err(|e| e.to_string())?;
+    loaf_core::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())
+}
 
 fn custom_icon_map_path() -> PathBuf {
     loaf_core::util::config_home().join("loaf-gtk/custom-icons.json")
