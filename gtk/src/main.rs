@@ -456,7 +456,7 @@ fn build_ui(app: &adw::Application) {
         file_grid.connect_child_activated(move |_, child| {
             let Some(name) = child.tooltip_text() else { return };
             let current = nav.borrow().current.clone();
-            let target = current.join(name.as_str());
+            let target = entry_path(&current, name.as_str());
             if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
@@ -952,7 +952,7 @@ fn build_ui(app: &adw::Application) {
                 let current = state.current.clone();
                 for row in &rows {
                     if let Some(name) = row.tooltip_text() {
-                        state.view.select(current.join(name.as_str()));
+                        state.view.select(entry_path(&current, name.as_str()));
                     }
                 }
             }
@@ -1402,7 +1402,7 @@ fn build_ui(app: &adw::Application) {
                     continue;
                 }
                 let Some(name) = row.tooltip_text() else { continue };
-                let matches = visible_paths.contains(&current.join(name.as_str()));
+                let matches = visible_paths.contains(&entry_path(&current, name.as_str()));
                 row.set_visible(matches);
                 if matches { visible += 1; }
             }
@@ -1415,7 +1415,7 @@ fn build_ui(app: &adw::Application) {
                     continue;
                 }
                 let Some(name) = card.tooltip_text() else { continue };
-                card.set_visible(visible_paths.contains(&current.join(name.as_str())));
+                card.set_visible(visible_paths.contains(&entry_path(&current, name.as_str())));
             }
             if query.trim().is_empty() {
                 let selected = nav.borrow().view.selected_paths().clone();
@@ -1466,7 +1466,7 @@ fn build_ui(app: &adw::Application) {
                 }
                 for child in &children {
                     if let Some(name) = child.tooltip_text() {
-                        state.view.select(current.join(name.as_str()));
+                        state.view.select(entry_path(&current, name.as_str()));
                     }
                 }
             }
@@ -1503,7 +1503,7 @@ fn build_ui(app: &adw::Application) {
                 }
                 for row in &rows {
                     if let Some(name) = row.tooltip_text() {
-                        state.view.select(current.join(name.as_str()));
+                        state.view.select(entry_path(&current, name.as_str()));
                     }
                 }
             }
@@ -2113,7 +2113,7 @@ fn sync_list_selection(
         child = widget.next_sibling();
         let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() else { continue };
         let Some(name) = row.tooltip_text() else { continue };
-        if selected.contains(&current.join(name.as_str())) {
+        if selected.contains(&entry_path(&current, name.as_str())) {
             list.select_row(Some(row));
         }
     }
@@ -2130,7 +2130,7 @@ fn sync_grid_selection(
         child = widget.next_sibling();
         let Some(card) = widget.downcast_ref::<gtk::FlowBoxChild>() else { continue };
         let Some(name) = card.tooltip_text() else { continue };
-        if selected.contains(&current.join(name.as_str())) {
+        if selected.contains(&entry_path(&current, name.as_str())) {
             grid.select_child(card);
         }
     }
