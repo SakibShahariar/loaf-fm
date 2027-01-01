@@ -5919,18 +5919,38 @@ fn set_custom_icon_for_path(item: &Path, source: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(previous);
     }
     let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
-    if let Err(error) = loaf_core::util::write_atomic(&custom_icon_map_path(), &bytes) {
+    let map_path = custom_icon_map_path();
+    if let Some(parent) = map_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = loaf_core::util::write_atomic(&map_path, &bytes) {
         let _ = std::fs::remove_file(&destination);
         return Err(error.to_string());
     }
     Ok(())
 }
 
+fn move_custom_icon_mapping(from: &Path, to: &Path) -> Result<(), String> {
+    let mut icons = load_custom_icon_map();
+    let Some(icon) = icons.remove(&from.to_string_lossy().into_owned()) else { return Ok(()) };
+    icons.insert(to.to_string_lossy().into_owned(), icon);
+    let map_path = custom_icon_map_path();
+    if let Some(parent) = map_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
+    loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())
+}
+
 fn clear_custom_icon_for_path(item: &Path) -> Result<(), String> {
     let mut icons = load_custom_icon_map();
     if let Some(previous) = icons.remove(&item.to_string_lossy().into_owned()) {
         let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
-        loaf_core::util::write_atomic(&custom_icon_map_path(), &bytes).map_err(|error| error.to_string())?;
+        let map_path = custom_icon_map_path();
+        if let Some(parent) = map_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())?;
         let _ = std::fs::remove_file(previous);
     }
     Ok(())
@@ -7395,6 +7415,8 @@ fn show_rename_dialog(
             } else if let Some(parent) = source.parent() {
                 let directory = parent.to_path_buf();
                 let destination = directory.join(new_name);
+                let source_for_icon = source.clone();
+                let destination_for_icon = destination.clone();
                 let source = source.clone();
                 let new_name = new_name.to_string();
                 let (sender, receiver) = std::sync::mpsc::channel();
@@ -7409,6 +7431,9 @@ fn show_rename_dialog(
                 gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
                     match receiver.try_recv() {
                         Ok(Ok(())) => {
+                            if let Err(error) = move_custom_icon_mapping(&source_for_icon, &destination_for_icon) {
+                                status.set_text(&format!("Renamed, but custom icon mapping could not be updated: {error}"));
+                            }
                             // A rename may complete after navigation changes.
                             // Refresh only the directory that actually changed.
                             if nav.borrow().current == directory {
