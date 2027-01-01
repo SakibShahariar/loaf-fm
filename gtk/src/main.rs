@@ -4277,13 +4277,40 @@ fn safe_office_color(value: &serde_json::Value) -> Option<&str> {
         .then_some(color)
 }
 
+fn office_column_name(mut column: usize) -> String {
+    let mut name = String::new();
+    loop {
+        let remainder = column % 26;
+        name.insert(0, (b'A' + remainder as u8) as char);
+        if column < 26 { break; }
+        column = column / 26 - 1;
+    }
+    name
+}
+
 fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
     let grid = gtk::Grid::new();
     grid.set_row_spacing(1);
     grid.set_column_spacing(1);
     let mut rendered = 0usize;
+    let columns = sheet["columns"].as_u64().unwrap_or(0).min(1000) as usize;
+    let corner = gtk::Label::new(Some(""));
+    corner.add_css_class("dim-label");
+    grid.attach(&corner, 0, 0, 1, 1);
+    for column in 0..columns {
+        let header = gtk::Label::new(Some(&office_column_name(column)));
+        header.add_css_class("heading");
+        header.set_halign(gtk::Align::Center);
+        header.set_margin_start(6);
+        header.set_margin_end(6);
+        grid.attach(&header, column as i32 + 1, 0, 1, 1);
+    }
     if let Some(rows) = sheet["rows"].as_array() {
         for (row_index, row) in rows.iter().enumerate() {
+            let row_header = gtk::Label::new(Some(&(row_index + 1).to_string()));
+            row_header.add_css_class("dim-label");
+            row_header.set_halign(gtk::Align::Center);
+            grid.attach(&row_header, 0, row_index as i32 + 1, 1, 1);
             let Some(cells) = row.as_array() else { continue };
             for cell in cells {
                 if rendered >= 10000 { break; }
@@ -4325,7 +4352,7 @@ fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
                     label.set_size_request(width.clamp(24.0, 600.0) as i32, -1);
                 }
                 let span = cell["w"].as_u64().unwrap_or(1).clamp(1, 100) as i32;
-                grid.attach(&label, column, row_index as i32, span, 1);
+                grid.attach(&label, column + 1, row_index as i32 + 1, span, 1);
                 rendered += 1;
             }
             if rendered >= 10000 { break; }
@@ -12518,6 +12545,15 @@ mod tests {
     }
 
         #[test]
+    #[test]
+    fn office_spreadsheet_column_headers_use_excel_notation() {
+        assert_eq!(office_column_name(0), "A");
+        assert_eq!(office_column_name(25), "Z");
+        assert_eq!(office_column_name(26), "AA");
+        assert_eq!(office_column_name(701), "ZZ");
+        assert_eq!(office_column_name(702), "AAA");
+    }
+
     fn office_spreadsheet_colors_only_accept_safe_hex_values() {
         assert_eq!(safe_office_color(&serde_json::json!("#123abc")), Some("#123abc"));
         assert_eq!(safe_office_color(&serde_json::json!("#12345678")), Some("#12345678"));
