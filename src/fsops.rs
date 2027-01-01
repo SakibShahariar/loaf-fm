@@ -852,6 +852,97 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Rename a batch without overwriting existing data. All sources are first
+/// staged to unique sibling names so swaps and cycles are supported. If a
+/// later step fails, completed moves are rolled back to their original names.
+pub fn batch_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_BATCH_ID: AtomicU64 = AtomicU64::new(1);
+
+    let sources: HashSet<PathBuf> = pairs.iter().map(|(from, _)| from.clone()).collect();
+    let mut targets = HashSet::new();
+    for (from, to) in pairs {
+        if from == to {
+            continue;
+        }
+        if !targets.insert(to.clone()) {
+            let name = to.file_name().map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| to.display().to_string());
+            return Err(format!("Several items would be renamed to {name}"));
+        }
+        match fs::symlink_metadata(to) {
+            Ok(_) if !sources.contains(to) => {
+                let name = to.file_name().map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| to.display().to_string());
+                return Err(format!("An item named {name} already exists"));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        if let Err(error) = fs::symlink_metadata(from) {
+            return Err(format!("Could not access {}: {error}", from.display()));
+        }
+    }
+
+    let batch_id = NEXT_BATCH_ID.fetch_add(1, Ordering::Relaxed);
+    let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
+    for (index, (from, to)) in pairs.iter().enumerate() {
+        if from == to {
+            continue;
+        }
+        let temporary = from.with_file_name(format!(
+            ".loaf-rename-{}-{}-{}",
+            std::process::id(),
+            batch_id,
+            index
+        ));
+        if let Err(error) = rename_noreplace(from, &temporary) {
+            let mut rollback_errors = Vec::new();
+            for (original, temp, _) in staged.iter().rev() {
+                if let Err(rollback) = rename_noreplace(temp, original) {
+                    rollback_errors.push(format!("{}: {rollback}", original.display()));
+                }
+            }
+            let detail = if rollback_errors.is_empty() {
+                String::new()
+            } else {
+                format!("; rollback also failed for {}", rollback_errors.join(", "))
+            };
+            return Err(format!("Could not stage {}: {error}{detail}", from.display()));
+        }
+        staged.push((from.clone(), temporary, to.clone()));
+    }
+
+    let mut finished: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (from, temporary, to) in &staged {
+        if let Err(error) = rename_noreplace(temporary, to) {
+            let mut rollback_errors = Vec::new();
+            for (original, destination) in finished.iter().rev() {
+                if let Err(rollback) = rename_noreplace(destination, original) {
+                    rollback_errors.push(format!("{}: {rollback}", original.display()));
+                }
+            }
+            for (original, temp, _) in &staged {
+                if temp.exists() {
+                    if let Err(rollback) = rename_noreplace(temp, original) {
+                        rollback_errors.push(format!("{}: {rollback}", original.display()));
+                    }
+                }
+            }
+            let detail = if rollback_errors.is_empty() {
+                String::new()
+            } else {
+                format!("; rollback also failed for {}", rollback_errors.join(", "))
+            };
+            return Err(format!("Could not finish renaming {}: {error}{detail}", from.display()));
+        }
+        finished.push((from.clone(), to.clone()));
+    }
+    Ok(())
+}
+
 /// Moves `from` into `dir` under `name`, or the first free "name (N)".
 pub fn place_unique(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
     loop {
