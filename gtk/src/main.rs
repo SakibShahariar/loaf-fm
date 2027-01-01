@@ -296,9 +296,6 @@ fn build_ui(app: &adw::Application) {
     let scripts_button = gtk::MenuButton::with_label("Scripts");
     scripts_button.set_tooltip_text(Some("Run a Nautilus-compatible script on selected items"));
     toolbar.append(&scripts_button);
-    let bookmark_button = gtk::Button::with_label("Bookmark Folder");
-    bookmark_button.set_tooltip_text(Some("Add the current folder to the sidebar bookmarks"));
-    toolbar.append(&bookmark_button);
     let batch_rename_button = gtk::Button::with_label("Batch Rename…");
     batch_rename_button.set_tooltip_text(Some("Rename multiple selected items with a pattern or find-and-replace"));
     toolbar.append(&batch_rename_button);
@@ -732,7 +729,7 @@ fn build_ui(app: &adw::Application) {
                     if !already {
                         let title = path.file_name().map(|name| name.to_string_lossy().to_string())
                             .unwrap_or_else(|| path.to_string_lossy().to_string());
-                        append_sidebar_place(&side, &entry, "folder-symbolic", &title, &path);
+                        append_sidebar_place(&side, &entry, "folder-symbolic", &title, &path, true);
                     }
                     status_label.set_text("Folder bookmarked");
                 }
@@ -759,7 +756,7 @@ fn build_ui(app: &adw::Application) {
                         if !already {
                             let title = path.file_name().map(|name| name.to_string_lossy().to_string())
                                 .unwrap_or_else(|| path.to_string_lossy().to_string());
-                            append_sidebar_place(&side, &entry, "starred-symbolic", &title, &path);
+                            append_sidebar_place(&side, &entry, "starred-symbolic", &title, &path, false);
                         }
                         status_label.set_text("Folder added to Starred");
                     } else {
@@ -2628,39 +2625,6 @@ fn build_ui(app: &adw::Application) {
     configure_template_menu(&secondary_new_template, &window, &secondary_nav, &secondary_list, &secondary_location, &secondary_status);
     configure_scripts_menu(&scripts_button, &navigation, &status);
     configure_scripts_menu(&secondary_scripts, &secondary_nav, &secondary_status);
-    {
-        let nav = navigation.clone();
-        let sidebar = sidebar.clone();
-        let location = location.clone();
-        let status_label = status.clone();
-        bookmark_button.connect_clicked(move |_| {
-            let current = nav.borrow().current.clone();
-            if nav.borrow().trash_mode || current.to_string_lossy().starts_with("archive://") || !current.is_dir() {
-                status_label.set_text("Only real folders can be bookmarked");
-                return;
-            }
-            let already_listed = loaf_core::xdg::default_places().iter()
-                .any(|place| PathBuf::from(&place.path) == current)
-                || loaf_core::xdg::bookmarks().iter()
-                    .any(|bookmark| bookmark.path().as_deref() == Some(current.as_path()));
-            if already_listed {
-                status_label.set_text("This folder is already in the sidebar");
-                return;
-            }
-            match loaf_core::xdg::add_bookmark(&current) {
-                Ok(()) => {
-                    append_sidebar_place(
-                        &sidebar, &location, "folder-symbolic",
-                        current.file_name().map(|name| name.to_string_lossy().to_string())
-                            .unwrap_or_else(|| current.to_string_lossy().to_string()),
-                        &current, true,
-                    );
-                    status_label.set_text("Folder bookmarked");
-                }
-                Err(error) => status_label.set_text(&format!("Could not bookmark folder: {error}")),
-            }
-        });
-    }
 
     {
         let nav = navigation.clone();
