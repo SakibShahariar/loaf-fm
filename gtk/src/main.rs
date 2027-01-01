@@ -6425,6 +6425,9 @@ fn apply_permissions(path: &Path, mode: u32, recursive: bool) -> Result<(usize, 
     if root_meta.file_type().is_symlink() {
         return Err("Changing permissions on a symbolic link is not supported".into());
     }
+    if effective_uid() != Some(root_meta.uid()) {
+        return Err("Only the file owner can change these permissions".into());
+    }
     let mut paths = Vec::new();
     let mut stack = vec![path.to_path_buf()];
     let mut errors = Vec::new();
