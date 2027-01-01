@@ -197,16 +197,6 @@ fn build_ui(app: &adw::Application) {
         );
     }
 
-    if let Some(directory) = path.parent().filter(|directory| {
-        directory.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("loaf-archive-preview-"))
-    }) {
-        let cleanup = directory.to_path_buf();
-        preview.connect_close_request(move |_| {
-            let _ = std::fs::remove_dir_all(&cleanup);
-            gtk::glib::Propagation::Proceed
-        });
-    }
-
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::HeaderBar::new();
 
@@ -3495,6 +3485,16 @@ fn show_quick_look_internal(parent: &impl IsA<gtk::Window>, path: &Path, back_to
         .default_width(760)
         .default_height(560)
         .build();
+
+    if let Some(directory) = path.parent().filter(|directory| {
+        directory.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("loaf-archive-preview-"))
+    }) {
+        let cleanup = directory.to_path_buf();
+        preview.connect_close_request(move |_| {
+            let _ = std::fs::remove_dir_all(&cleanup);
+            gtk::glib::Propagation::Proceed
+        });
+    }
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::HeaderBar::new();
