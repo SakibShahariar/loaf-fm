@@ -37,7 +37,7 @@ classification, smart filtering, and natural sorting.
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - recursive filename and small-text-content search in either pane, including home-folder scope, persistent saved searches, relevance-ranked results, and type, size, modified-date, case-sensitive, and POSIX-regex criteria
 - localized XDG places from `user-dirs.dirs`, GTK bookmarks, Starred folders, and a Trash view with Quick Look, restore, permanent-delete, and confirmed asynchronous empty-trash actions
-- asynchronous Properties dialog with path, type, size, timestamps, Unix permissions, owner/group IDs, inode/device details, and symlink target
+- asynchronous Properties dialog with path, type, size, timestamps, Unix permissions, owner/group IDs, inode/device details, symlink target, background folder-size calculation, and streaming MD5/SHA-256 checksums
 - independent second-pane search, filtering only that pane while preserving the primary pane's query and selection
 - per-tab second-pane state: switching tabs restores that tab's split visibility, secondary folder, back/forward history, search, hidden/backup visibility, sort direction, and selection; adding, closing, and reordering tabs keeps these snapshots aligned with their tab IDs
 - direct copy and move actions between panes, using the opposite pane's current directory as the destination and running transfers off the UI thread; `Ctrl+Shift+C` copies and `Ctrl+Shift+M` moves from whichever pane has focus; large transfers show byte progress and the current item, support pause/resume and cancellation, warn when size measurement is incomplete, and report when an incomplete destination could not be cleaned up
