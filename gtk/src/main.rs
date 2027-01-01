@@ -6331,8 +6331,7 @@ fn parse_phosphor_icon_spec(spec: &str) -> Option<(char, String, String)> {
     let weight = value["weight"].as_str().unwrap_or("regular");
     let color = value["color"].as_str().unwrap_or("");
     let font = phosphor::font_family(weight)?;
-    let color = if color.is_empty() { "#ffffff" } else { color };
-    if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
+    if !color.is_empty() && !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
         return None;
     }
     Some((phosphor::codepoint(name)?, font.to_string(), color.to_string()))
@@ -6341,10 +6340,12 @@ fn parse_phosphor_icon_spec(spec: &str) -> Option<(char, String, String)> {
 fn phosphor_icon_label(spec: &str, pixels: i32) -> Option<gtk::Label> {
     let (glyph, family, color) = parse_phosphor_icon_spec(spec)?;
     let label = gtk::Label::new(None);
-    label.set_markup(&format!(
-        "<span font_family=\"{family}\" foreground=\"{color}\" size=\"{}\">{glyph}</span>",
-        pixels.max(8) * gtk::pango::SCALE
-    ));
+    let size = pixels.max(8) * gtk::pango::SCALE;
+    if color.is_empty() {
+        label.set_markup(&format!("<span font_family=\"{family}\" size=\"{size}\">{glyph}</span>"));
+    } else {
+        label.set_markup(&format!("<span font_family=\"{family}\" foreground=\"{color}\" size=\"{size}\">{glyph}</span>"));
+    }
     label.set_halign(gtk::Align::Center);
     label.set_valign(gtk::Align::Center);
     label.set_tooltip_text(Some("Custom Phosphor glyph"));
