@@ -2667,6 +2667,9 @@ fn render_files(
         menu.set_margin_bottom(6);
         menu.set_margin_start(6);
         menu.set_margin_end(6);
+        let properties_button = gtk::Button::with_label("Properties…");
+        properties_button.add_css_class("flat");
+        menu.append(&properties_button);
         let rename_button = gtk::Button::with_label("Rename…");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
@@ -2709,6 +2712,14 @@ fn render_files(
         let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
         let location_ref = location.clone();
         let status_ref = status.clone();
+
+        let properties_target = target.clone();
+        let properties_window = window_weak.clone();
+        properties_button.connect_clicked(move |_| {
+            if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
+                show_properties_dialog(&window, &properties_target);
+            }
+        });
 
         let rename_target = target.clone();
         let rename_nav = nav_weak.clone();
@@ -3085,6 +3096,115 @@ fn attach_grid_actions(
             return;
         };
         trash_selected(&trash_target, &nav, &list, &trash_location, &trash_status);
+    });
+}
+
+fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Properties")
+        .default_width(460)
+        .build();
+    dialog.add_button("Close", gtk::ResponseType::Close);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    content.set_margin_top(16);
+    content.set_margin_bottom(16);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    let heading = gtk::Label::new(Some(
+        &path.file_name().map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string_lossy().to_string())
+    ));
+    heading.set_xalign(0.0);
+    heading.add_css_class("title-2");
+    heading.set_wrap(true);
+    content.append(&heading);
+    let details = gtk::Label::new(Some("Reading file information…"));
+    details.set_xalign(0.0);
+    details.set_selectable(true);
+    details.set_wrap(true);
+    details.set_valign(gtk::Align::Start);
+    content.append(&details);
+    dialog.content_area().append(&content);
+    dialog.connect_response(|dialog, _| dialog.close());
+    dialog.present();
+
+    let path = path.to_path_buf();
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let text = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => {
+                let kind = if metadata.file_type().is_symlink() {
+                    "Symbolic link"
+                } else if metadata.is_dir() {
+                    "Folder"
+                } else if metadata.is_file() {
+                    "File"
+                } else {
+                    "Special file"
+                };
+                let mut lines = vec![
+                    format!("Type: {kind}"),
+                    format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display()),
+                    format!("Full path: {}", path.display()),
+                ];
+                if metadata.is_file() {
+                    lines.push(format!("Size: {} bytes ({})", metadata.len(), format_size(metadata.len())));
+                }
+                if let Ok(modified) = metadata.modified() {
+                    if let Ok(duration) = modified.duration_since(std::time::UNIX_EPOCH) {
+                        if let Ok(date) = gtk::glib::DateTime::from_unix_local(duration.as_secs() as i64) {
+                            if let Ok(formatted) = date.format("%x %H:%M:%S") {
+                                lines.push(format!("Modified: {formatted}"));
+                            }
+                        }
+                    }
+                }
+                if let Ok(created) = metadata.created() {
+                    if let Ok(duration) = created.duration_since(std::time::UNIX_EPOCH) {
+                        if let Ok(date) = gtk::glib::DateTime::from_unix_local(duration.as_secs() as i64) {
+                            if let Ok(formatted) = date.format("%x %H:%M:%S") {
+                                lines.push(format!("Created: {formatted}"));
+                            }
+                        }
+                    }
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    lines.push(format!("Permissions: {:04o}", metadata.mode() & 0o7777));
+                    lines.push(format!("Owner ID: {}", metadata.uid()));
+                    lines.push(format!("Group ID: {}", metadata.gid()));
+                    lines.push(format!("Inode: {}", metadata.ino()));
+                    lines.push(format!("Device: {}", metadata.dev()));
+                    lines.push(format!("Hard links: {}", metadata.nlink()));
+                }
+                if metadata.file_type().is_symlink() {
+                    match std::fs::read_link(&path) {
+                        Ok(target) => lines.push(format!("Link target: {}", target.display())),
+                        Err(error) => lines.push(format!("Link target: unavailable ({error})")),
+                    }
+                }
+                lines.join("\n")
+            }
+            Err(error) => format!("Could not read file information: {error}"),
+        };
+        let _ = sender.send(text);
+    });
+    let details = details.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        match receiver.try_recv() {
+            Ok(text) => {
+                details.set_text(&text);
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                details.set_text("File information could not be loaded.");
+                gtk::glib::ControlFlow::Break
+            }
+        }
     });
 }
 
