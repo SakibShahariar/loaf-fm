@@ -6616,6 +6616,7 @@ fn show_properties_dialog(
             });
         });
     }
+    filesystem_button.emit_clicked();
     checksums_page.append(&checksum_button);
     let checksum_result = gtk::Label::new(None);
     checksum_result.set_xalign(0.0);
