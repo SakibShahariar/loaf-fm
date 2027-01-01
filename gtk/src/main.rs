@@ -7199,12 +7199,16 @@ fn show_properties_dialog(
                 use gtk::gio::prelude::FileExt;
                 let file = gtk::gio::File::for_path(&path);
                 let result = file.query_filesystem_info(
-                    "filesystem::size,filesystem::free",
+                    "filesystem::size,filesystem::free,filesystem::type,filesystem::readonly,filesystem::remote",
                     None::<&gtk::gio::Cancellable>,
                 ).map(|info| {
                     let total = info.attribute_uint64("filesystem::size");
                     let free = info.attribute_uint64("filesystem::free");
-                    (total, free)
+                    let fs_type = info.attribute_string("filesystem::type")
+                        .map(|value| value.to_string()).unwrap_or_else(|| "Unknown".into());
+                    let read_only = info.attribute_boolean("filesystem::readonly");
+                    let remote = info.attribute_boolean("filesystem::remote");
+                    (total, free, fs_type, read_only, remote)
                 }).map_err(|error| error.to_string());
                 let _ = sender.send(result);
             });
@@ -7213,13 +7217,15 @@ fn show_properties_dialog(
             let button = button.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 match receiver.try_recv() {
-                    Ok(Ok((total, free))) if total > 0 => {
+                    Ok(Ok((total, free, fs_type, read_only, remote))) if total > 0 => {
                         let used = total.saturating_sub(free);
                         let fraction = (used as f64 / total as f64).clamp(0.0, 1.0);
                         usage.set_fraction(fraction);
                         usage.set_text(Some(&format!("{:.1}% used", fraction * 100.0)));
                         output.set_text(&format!(
-                            "Used: {} · Free: {} · Total: {}",
+                            "Filesystem: {fs_type} · {} · {}\nUsed: {} · Free: {} · Total: {}",
+                            if read_only { "Read-only" } else { "Writable" },
+                            if remote { "Remote" } else { "Local" },
                             format_size(used), format_size(free), format_size(total)
                         ));
                         button.set_sensitive(true);
