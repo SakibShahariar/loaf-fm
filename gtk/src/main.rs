@@ -4054,34 +4054,252 @@ fn convert_office_to_pdf(path: &Path) -> Result<PathBuf, String> {
     })
 }
 
+fn office_page_label(html: &str) -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.set_markup(&epub_html_to_pango(html));
+    label.set_xalign(0.0);
+    label.set_yalign(0.0);
+    label.set_wrap(true);
+    label.set_selectable(true);
+    label.set_hexpand(true);
+    label
+}
+
+fn render_office_document_page(content: &gtk::Box, pages: &[String], index: usize, page_label: &gtk::Label) {
+    while let Some(child) = content.first_child() {
+        content.remove(&child);
+    }
+    if let Some(html) = pages.get(index) {
+        content.append(&office_page_label(html));
+    }
+    page_label.set_text(&format!("Page {} of {}", index + 1, pages.len()));
+}
+
+fn append_office_document(body: &gtk::Box, pages: Vec<String>, truncated: bool) {
+    if pages.is_empty() {
+        append_quick_look_fallback(body, Path::new("document"), "This document contains no readable pages");
+        return;
+    }
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_halign(gtk::Align::Center);
+    let previous = gtk::Button::with_label("Previous");
+    let page_label = gtk::Label::new(None);
+    page_label.add_css_class("numeric");
+    let next = gtk::Button::with_label("Next");
+    toolbar.append(&previous);
+    toolbar.append(&page_label);
+    toolbar.append(&next);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&content)
+        .build();
+    body.append(&toolbar);
+    body.append(&scroll);
+    if truncated {
+        let note = gtk::Label::new(Some("The document is large; some content was omitted by the reader."));
+        note.add_css_class("dim-label");
+        note.set_halign(gtk::Align::Start);
+        body.append(&note);
+    }
+    let pages = Rc::new(pages);
+    let current = Rc::new(Cell::new(0usize));
+    render_office_document_page(&content, &pages, 0, &page_label);
+    previous.set_sensitive(false);
+    next.set_sensitive(pages.len() > 1);
+    {
+        let pages = pages.clone();
+        let current = current.clone();
+        let content = content.clone();
+        let label = page_label.clone();
+        let next_button = next.clone();
+        let previous_button = previous.clone();
+        previous.connect_clicked(move |_| {
+            let index = current.get().saturating_sub(1);
+            current.set(index);
+            render_office_document_page(&content, &pages, index, &label);
+            previous_button.set_sensitive(index > 0);
+            next_button.set_sensitive(index + 1 < pages.len());
+        });
+    }
+    {
+        let pages = pages.clone();
+        let current = current.clone();
+        let content = content.clone();
+        let label = page_label.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
+        next.connect_clicked(move |_| {
+            let index = (current.get() + 1).min(pages.len().saturating_sub(1));
+            current.set(index);
+            render_office_document_page(&content, &pages, index, &label);
+            previous_button.set_sensitive(index > 0);
+            next_button.set_sensitive(index + 1 < pages.len());
+        });
+    }
+}
+
+fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(1);
+    grid.set_column_spacing(1);
+    let mut rendered = 0usize;
+    if let Some(rows) = sheet["rows"].as_array() {
+        for (row_index, row) in rows.iter().enumerate() {
+            let Some(cells) = row.as_array() else { continue };
+            for cell in cells {
+                if rendered >= 10000 { break; }
+                let column = cell["c"].as_u64().unwrap_or(0).min(999) as i32;
+                let value = cell["t"].as_str().unwrap_or("");
+                let label = gtk::Label::new(Some(value));
+                label.set_xalign(match cell["a"].as_str().unwrap_or("") {
+                    "right" => 1.0,
+                    "center" => 0.5,
+                    _ => 0.0,
+                });
+                label.set_selectable(true);
+                label.set_margin_start(6);
+                label.set_margin_end(6);
+                label.set_margin_top(3);
+                label.set_margin_bottom(3);
+                if cell["b"].as_bool().unwrap_or(false) { label.add_css_class("heading"); }
+                if cell["i"].as_bool().unwrap_or(false) { label.add_css_class("dim-label"); }
+                if let Some(formula) = cell["f"].as_str() {
+                    label.set_tooltip_text(Some(formula));
+                }
+                let span = cell["w"].as_u64().unwrap_or(1).clamp(1, 100) as i32;
+                grid.attach(&label, column, row_index as i32, span, 1);
+                rendered += 1;
+            }
+            if rendered >= 10000 { break; }
+        }
+    }
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&grid)
+        .build();
+    body.append(&scroll);
+    if rendered >= 10000 {
+        let note = gtk::Label::new(Some("Sheet preview limited to the first 10,000 visible cells."));
+        note.add_css_class("dim-label");
+        note.set_halign(gtk::Align::Start);
+        body.append(&note);
+    }
+}
+
+fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f64, height: f64) {
+    let notebook = gtk::Notebook::new();
+    notebook.set_hexpand(true);
+    notebook.set_vexpand(true);
+    for (index, slide) in slides.iter().enumerate() {
+        let canvas = gtk::Fixed::new();
+        let slide_width = width.clamp(320.0, 2400.0) as i32;
+        let slide_height = height.clamp(180.0, 1600.0) as i32;
+        canvas.set_size_request(slide_width, slide_height);
+        if let Some(items) = slide["items"].as_array() {
+            for item in items {
+                let x = item["x"].as_f64().unwrap_or(0.0).clamp(0.0, slide_width as f64) as f32;
+                let y = item["y"].as_f64().unwrap_or(0.0).clamp(0.0, slide_height as f64) as f32;
+                let w = item["w"].as_f64().unwrap_or(180.0).clamp(24.0, slide_width as f64) as i32;
+                let h = item["h"].as_f64().unwrap_or(48.0).clamp(20.0, slide_height as f64) as i32;
+                let widget: gtk::Widget = if let Some(uri) = item["picture"].as_str().filter(|value| value.starts_with("file://")) {
+                    let picture = gtk::Picture::for_file(&gtk::gio::File::for_uri(uri));
+                    picture.set_can_shrink(true);
+                    picture.set_keep_aspect_ratio(true);
+                    picture.upcast()
+                } else {
+                    let label = office_page_label(item["html"].as_str().unwrap_or(""));
+                    label.set_size_request(w, h);
+                    label.upcast()
+                };
+                widget.set_size_request(w, h);
+                canvas.put(&widget, x as f64, y as f64);
+            }
+        }
+        let scroll = gtk::ScrolledWindow::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .child(&canvas)
+            .build();
+        notebook.append_page(&scroll, Some(&gtk::Label::new(Some(&format!("Slide {}", index + 1)))));
+    }
+    body.append(&notebook);
+}
+
+fn append_office_json(body: &gtk::Box, document: &serde_json::Value) {
+    if !document["ok"].as_bool().unwrap_or(false) {
+        append_quick_look_fallback(
+            body,
+            Path::new("document"),
+            document["error"].as_str().filter(|value| !value.is_empty()).unwrap_or("The Office document could not be read"),
+        );
+        return;
+    }
+    let truncated = document["truncated"].as_bool().unwrap_or(false);
+    match document["kind"].as_str().unwrap_or("") {
+        "document" => {
+            let pages = document["pages"].as_array().map(|values| {
+                values.iter().filter_map(|value| value.as_str().map(str::to_string)).collect()
+            }).unwrap_or_default();
+            append_office_document(body, pages, truncated);
+        }
+        "sheet" => {
+            let notebook = gtk::Notebook::new();
+            notebook.set_hexpand(true);
+            notebook.set_vexpand(true);
+            if let Some(sheets) = document["sheets"].as_array() {
+                for sheet in sheets {
+                    let page = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                    append_office_sheet(&page, sheet);
+                    let name = sheet["name"].as_str().unwrap_or("Sheet");
+                    notebook.append_page(&page, Some(&gtk::Label::new(Some(name))));
+                }
+            }
+            body.append(&notebook);
+        }
+        "slides" => {
+            let slides = document["slides"].as_array().cloned().unwrap_or_default();
+            append_office_slides(
+                body,
+                &slides,
+                document["slide_width"].as_f64().unwrap_or(960.0),
+                document["slide_height"].as_f64().unwrap_or(540.0),
+            );
+        }
+        _ => append_quick_look_fallback(body, Path::new("document"), "This Office format has no GTK preview renderer yet"),
+    }
+    if truncated {
+        let note = gtk::Label::new(Some("Some document content was truncated by the reader."));
+        note.add_css_class("dim-label");
+        note.set_halign(gtk::Align::Start);
+        body.append(&note);
+    }
+}
+
 fn append_office_preview(body: &gtk::Box, path: &Path) {
-    let status = gtk::Label::new(Some("Converting document for preview…"));
+    let status = gtk::Label::new(Some("Reading Office document…"));
     status.add_css_class("dim-label");
     status.set_wrap(true);
     body.append(&status);
-    let (sender, receiver) = std::sync::mpsc::channel();
     let path = path.to_path_buf();
-    std::thread::spawn(move || {
-        let _ = sender.send(convert_office_to_pdf(&path));
-    });
     let body = body.clone();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
-        match receiver.try_recv() {
-            Ok(Ok(pdf)) => {
-                body.remove(&status);
-                append_pdf_preview(&body, &pdf);
-                gtk::glib::ControlFlow::Break
-            }
-            Ok(Err(error)) => {
-                status.set_text(&format!("Office preview unavailable: {error}"));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                status.set_text("Document conversion stopped unexpectedly");
-                gtk::glib::ControlFlow::Break
-            }
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
+        let json = loaf_core::office::open_json(&path);
+        if json.is_empty() {
+            return gtk::glib::ControlFlow::Continue;
         }
+        body.remove(&status);
+        match serde_json::from_str::<serde_json::Value>(&json) {
+            Ok(document) => append_office_json(&body, &document),
+            Err(error) => append_quick_look_fallback(&body, &path, &format!("Office reader returned invalid data: {error}")),
+        }
+        gtk::glib::ControlFlow::Break
     });
 }
 
