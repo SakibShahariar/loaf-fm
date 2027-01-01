@@ -1265,8 +1265,13 @@ fn build_ui(app: &adw::Application) {
         let forward = secondary_forward.clone();
         let up = secondary_up.clone();
         secondary_location.connect_activate(move |input| {
-            let path = PathBuf::from(input.text().as_str());
-            if path.is_dir() {
+            let raw = input.text().to_string();
+            let path = if raw.eq_ignore_ascii_case("recent") || raw == "recent://" {
+                PathBuf::from("recent://")
+            } else {
+                PathBuf::from(raw)
+            };
+            if path == Path::new("recent://") || parse_archive_location(&path).is_some() || path.is_dir() {
                 navigate(&nav, &path, true);
                 populate_files(&list, &path, &nav, &entry, &status_label);
                 update_navigation_buttons(&nav, &back, &forward, &up);
@@ -2220,8 +2225,13 @@ fn build_ui(app: &adw::Application) {
         let refresh = refresh_view.clone();
         let status_label = status.clone();
         location.connect_activate(move |entry| {
-            let path = PathBuf::from(entry.text().as_str());
-            if path.is_dir() {
+            let raw = entry.text().to_string();
+            let path = if raw.eq_ignore_ascii_case("recent") || raw == "recent://" {
+                PathBuf::from("recent://")
+            } else {
+                PathBuf::from(raw)
+            };
+            if path == Path::new("recent://") || parse_archive_location(&path).is_some() || path.is_dir() {
                 navigate(&nav, &path, true);
                 refresh();
             } else {
@@ -4989,7 +4999,8 @@ fn run_archive_compress(
         match receiver.try_recv() {
             Ok(Ok(())) => {
                 progress.close();
-                populate_files(&list, &directory, &nav, &location, &status);
+                let refresh_path = if nav.borrow().current == Path::new("recent://") { PathBuf::from("recent://") } else { directory.clone() };
+                populate_files(&list, &refresh_path, &nav, &location, &status);
                 status.set_text(&format!("Created {}", archive_path.file_name().unwrap_or_default().to_string_lossy()));
                 gtk::glib::ControlFlow::Break
             }
@@ -5132,7 +5143,8 @@ fn extract_archive_with_password(
         match receiver.try_recv() {
             Ok(Ok((created, failed))) => {
                 progress.close();
-                populate_files(&list, &destination, &nav, &location, &status);
+                let refresh_path = if nav.borrow().current == Path::new("recent://") { PathBuf::from("recent://") } else { destination.clone() };
+                populate_files(&list, &refresh_path, &nav, &location, &status);
                 if let Some(error) = failed {
                     status.set_text(&format!("Extracted {} item(s), with errors: {error}", created.len()));
                 } else {
