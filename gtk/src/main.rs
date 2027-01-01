@@ -3223,6 +3223,8 @@ fn request_pdf_page(
     next: gtk::Button,
 ) {
     status.set_text(&format!("Rendering page {page}…"));
+    previous.set_sensitive(false);
+    next.set_sensitive(false);
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = sender.send(render_pdf_page(&path, page));
@@ -3239,6 +3241,9 @@ fn request_pdf_page(
                 gtk::glib::ControlFlow::Break
             }
             Ok(Err(error)) => {
+                page_label.set_text(&format!("Page {page}"));
+                previous.set_sensitive(page > 1);
+                next.set_sensitive(page < page_count.get());
                 status.set_text(&format!("PDF preview unavailable: {error}"));
                 gtk::glib::ControlFlow::Break
             }
