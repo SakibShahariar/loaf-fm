@@ -4023,6 +4023,67 @@ fn show_batch_rename_dialog(
     dialog.present();
 }
 
+fn calculate_directory_size(root: &Path) -> (u64, u64, u64, u64) {
+    let mut stack = vec![root.to_path_buf()];
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    let mut directories = 0u64;
+    let mut errors = 0u64;
+    while let Some(directory) = stack.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => {
+                errors += 1;
+                continue;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => {
+                    errors += 1;
+                    continue;
+                }
+            };
+            let metadata = match std::fs::symlink_metadata(entry.path()) {
+                Ok(metadata) => metadata,
+                Err(_) => {
+                    errors += 1;
+                    continue;
+                }
+            };
+            if metadata.file_type().is_symlink() {
+                continue;
+            }
+            if metadata.is_dir() {
+                directories += 1;
+                stack.push(entry.path());
+            } else if metadata.is_file() {
+                files += 1;
+                bytes = bytes.saturating_add(metadata.len());
+            }
+        }
+    }
+    (bytes, files, directories, errors)
+}
+
+fn calculate_file_checksums(path: &Path) -> std::io::Result<(String, String)> {
+    use md5::Digest;
+    let mut file = std::fs::File::open(path)?;
+    let mut md5 = md5::Md5::new();
+    let mut sha256 = sha2::Sha256::new();
+    let mut buffer = vec![0u8; 1024 * 1024];
+    loop {
+        let count = std::io::Read::read(&mut file, &mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        md5.update(&buffer[..count]);
+        sha256.update(&buffer[..count]);
+    }
+    Ok((format!("{:x}", md5.finalize()), format!("{:x}", sha256.finalize())))
+}
+
 fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let dialog = gtk::Dialog::builder()
         .transient_for(parent)
@@ -4050,6 +4111,90 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     details.set_wrap(true);
     details.set_valign(gtk::Align::Start);
     content.append(&details);
+    let folder_size_button = gtk::Button::with_label("Calculate Folder Size");
+    let checksum_button = gtk::Button::with_label("Calculate MD5 and SHA-256");
+    let extra_details = gtk::Label::new(None);
+    extra_details.set_xalign(0.0);
+    extra_details.set_selectable(true);
+    extra_details.set_wrap(true);
+    let metadata = std::fs::symlink_metadata(path).ok();
+    folder_size_button.set_visible(metadata.as_ref().is_some_and(|m| m.is_dir()));
+    checksum_button.set_visible(metadata.as_ref().is_some_and(|m| m.is_file()));
+    content.append(&folder_size_button);
+    content.append(&checksum_button);
+    content.append(&extra_details);
+    {
+        let path = path.to_path_buf();
+        let output = extra_details.clone();
+        folder_size_button.connect_clicked(move |button| {
+            button.set_sensitive(false);
+            output.set_text("Calculating folder size…");
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(calculate_directory_size(&path));
+            });
+            let output = output.clone();
+            let button = button.clone();
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                match receiver.try_recv() {
+                    Ok((bytes, files, directories, errors)) => {
+                        let mut text = format!(
+                            "Folder contents: {} in {} file(s) and {} subfolder(s)",
+                            format_size(bytes), files, directories
+                        );
+                        if errors > 0 {
+                            text.push_str(&format!("\nCould not inspect {errors} item(s)"));
+                        }
+                        output.set_text(&text);
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        output.set_text("Folder size calculation failed");
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                }
+            });
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let output = extra_details.clone();
+        checksum_button.connect_clicked(move |button| {
+            button.set_sensitive(false);
+            output.set_text("Calculating checksums…");
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(calculate_file_checksums(&path).map_err(|error| error.to_string()));
+            });
+            let output = output.clone();
+            let button = button.clone();
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                match receiver.try_recv() {
+                    Ok(Ok((md5, sha256))) => {
+                        output.set_text(&format!("MD5: {md5}\nSHA-256: {sha256}"));
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        output.set_text(&format!("Checksum failed: {error}"));
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        output.set_text("Checksum calculation failed");
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                }
+            });
+        });
+    }
     dialog.content_area().append(&content);
     dialog.connect_response(|dialog, _| dialog.close());
     dialog.present();
