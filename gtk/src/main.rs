@@ -3307,7 +3307,7 @@ fn transfer_between_panes(
                         populate_files(&source_list, &source_path, &source_nav, &source_location, &source_status);
                     }
                 }
-                let first_error = first_error.or(measurement_warning);
+                let first_error = first_error.or(measurement_warning.clone());
                 let verb = if is_move { "Moved" } else { "Copied" };
                 let summary = if outcome == "cancelled" {
                     format!("{verb} {completed} item(s) before cancellation; {failed} failed, {skipped} skipped")

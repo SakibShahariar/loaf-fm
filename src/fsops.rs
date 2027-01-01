@@ -979,6 +979,16 @@ mod tests {
         hooks::set(&[]);
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&dst).unwrap(), b"squatter", "a raced-in destination must survive");
+
+        let source_dir = d.join("source-dir");
+        fs::create_dir(&source_dir).unwrap();
+        fs::write(source_dir.join("payload"), b"directory data").unwrap();
+        fs::remove_file(&dst).unwrap();
+        hooks::set(&["copy-destination-race"]);
+        let error = copy_tree(&source_dir, &dst, &Silent).unwrap_err();
+        hooks::set(&[]);
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).unwrap(), b"squatter", "a raced-in directory destination must survive");
         fs::remove_dir_all(&d).unwrap();
     }
 
