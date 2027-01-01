@@ -4509,17 +4509,24 @@ fn render_files(
         line.append(&image);
         line.append(&label);
 
-        let kind = gtk::Label::new(Some(entry.category));
+        let kind_text = if nav.borrow().trash_mode { "Trash" } else { entry.category };
+        let kind = gtk::Label::new(Some(kind_text));
         kind.set_width_request(90);
         kind.set_xalign(0.0);
         kind.add_css_class("dim-label");
         line.append(&kind);
 
-        let modified = gtk::glib::DateTime::from_unix_local(entry.modified)
-            .ok()
-            .and_then(|date| date.format("%x %H:%M").ok())
-            .map(|value| value.to_string())
-            .unwrap_or_default();
+        let modified = if nav.borrow().trash_mode {
+            entry.detail.rsplit_once("Deleted: ")
+                .map(|(_, deleted)| deleted.to_string())
+                .unwrap_or_default()
+        } else {
+            gtk::glib::DateTime::from_unix_local(entry.modified)
+                .ok()
+                .and_then(|date| date.format("%x %H:%M").ok())
+                .map(|value| value.to_string())
+                .unwrap_or_default()
+        };
         let modified_label = gtk::Label::new(Some(&modified));
         modified_label.set_width_request(125);
         modified_label.set_xalign(1.0);
@@ -4984,7 +4991,11 @@ fn render_files(
             title.set_ellipsize(gtk::pango::EllipsizeMode::End);
             title.set_max_width_chars(18);
 
-            let details = if is_dir {
+            let details = if nav.borrow().trash_mode {
+                entry.detail.rsplit_once("Deleted: ")
+                    .map(|(_, deleted)| format!("Deleted {deleted}"))
+                    .unwrap_or_else(|| "Trash item".to_string())
+            } else if is_dir {
                 "Folder".to_string()
             } else {
                 format!("{} · {}", entry.category, format_size(entry.size))
