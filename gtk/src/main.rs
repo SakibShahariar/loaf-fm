@@ -1041,7 +1041,10 @@ fn build_ui(app: &adw::Application) {
                 entry.select_region(0, -1);
                 return gtk::glib::Propagation::Stop;
             }
-            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::a {
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && key == gtk::gdk::Key::a
+                && !editing_text
+            {
                 let (selected, current) = {
                     let mut state = nav.borrow_mut();
                     state.view.select_visible();
@@ -1705,7 +1708,12 @@ fn build_ui(app: &adw::Application) {
             {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
                 gtk::glib::Propagation::Stop
-            } else if control && key == gtk::gdk::Key::a {
+            } else if control
+                && key == gtk::gdk::Key::a
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+            {
                 nav.borrow_mut().view.select_visible();
                 list.select_all();
                 grid.select_all();
