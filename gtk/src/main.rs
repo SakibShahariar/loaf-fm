@@ -6444,6 +6444,7 @@ fn show_properties_dialog(
             if let Some(parent) = path.parent() {
                 let parent = parent.to_path_buf();
                 navigate(&nav, &parent, true);
+                nav.borrow_mut().view.select(&path);
                 location.set_text(&parent.to_string_lossy());
                 populate_files(&list, &parent, &nav, &location, &status);
             }
