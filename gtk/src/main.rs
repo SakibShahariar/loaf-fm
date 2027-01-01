@@ -2580,7 +2580,82 @@ fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
     selected
 }
 
+fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
+    let Some((archive_path, member)) = parse_archive_location(uri) else { return };
+    static NEXT_PREVIEW_ID: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(1);
+    let id = NEXT_PREVIEW_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let output_dir = std::env::temp_dir().join(format!("loaf-archive-preview-{}-{id}", std::process::id()));
+    let progress = gtk::Window::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Preparing Preview…")
+        .default_width(320)
+        .default_height(100)
+        .build();
+    let label = gtk::Label::new(Some("Extracting archive member…"));
+    label.set_margin_top(18);
+    label.set_margin_bottom(18);
+    label.set_margin_start(18);
+    label.set_margin_end(18);
+    progress.set_child(Some(&label));
+    progress.present();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let archive_for_worker = archive_path.clone();
+    let member_for_worker = member.clone();
+    let output_dir_for_worker = output_dir.clone();
+    std::thread::spawn(move || {
+        let result = std::fs::create_dir_all(&output_dir_for_worker)
+            .map_err(|error| error.to_string())
+            .and_then(|_| loaf_core::archive::extract_member(
+                &archive_for_worker,
+                &member_for_worker,
+                &output_dir_for_worker,
+                "",
+            ).map_err(|error| error.to_string()));
+        let _ = sender.send(result);
+    });
+    let parent = parent.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+        match receiver.try_recv() {
+            Ok(Ok(output)) => {
+                progress.close();
+                show_quick_look(&parent, &output);
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                progress.close();
+                let dialog = gtk::Dialog::builder()
+                    .transient_for(&parent)
+                    .modal(true)
+                    .title("Preview Unavailable")
+                    .build();
+                dialog.add_button("Close", gtk::ResponseType::Close);
+                let message = gtk::Label::new(Some(&format!("Could not preview this archive member: {error}")));
+                message.set_wrap(true);
+                message.set_margin_top(16);
+                message.set_margin_bottom(16);
+                message.set_margin_start(16);
+                message.set_margin_end(16);
+                dialog.content_area().append(&message);
+                dialog.connect_response(|dialog, _| dialog.close());
+                dialog.present();
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                progress.close();
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
+    if parse_archive_location(path).is_some() {
+        preview_archive_member(parent.upcast_ref(), path);
+        return;
+    }
     let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("Preview");
     let preview = gtk::Window::builder()
         .title(name)
