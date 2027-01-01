@@ -3218,6 +3218,14 @@ fn render_files(
         open_with_button.add_css_class("flat");
         open_with_button.set_visible(!nav.borrow().trash_mode && target.is_file());
         menu.append(&open_with_button);
+        let extract_here_button = gtk::Button::with_label("Extract Here");
+        extract_here_button.add_css_class("flat");
+        extract_here_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(&target));
+        menu.append(&extract_here_button);
+        let extract_folder_button = gtk::Button::with_label("Extract to Folder");
+        extract_folder_button.add_css_class("flat");
+        extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(&target));
+        menu.append(&extract_folder_button);
         let rename_button = gtk::Button::with_label("Rename…");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
@@ -3297,6 +3305,37 @@ fn render_files(
                     vec![open_with_target.clone()]
                 };
                 show_open_with_dialog(&window, &paths, &open_with_status);
+            }
+        });
+
+        let extract_target = target.clone();
+        let extract_nav = nav_weak.clone();
+        let extract_list = list_weak.clone();
+        let extract_window = window_weak.clone();
+        let extract_location = location_ref.clone();
+        let extract_status = status_ref.clone();
+        extract_here_button.connect_clicked(move |_| {
+            if let (Some(window), Some(nav), Some(list)) = (
+                extract_window.as_ref().and_then(|weak| weak.upgrade()),
+                extract_nav.upgrade(),
+                extract_list.upgrade(),
+            ) {
+                extract_archive(&window, &extract_target, false, &nav, &list, &extract_location, &extract_status);
+            }
+        });
+        let extract_target_folder = target.clone();
+        let extract_nav_folder = nav_weak.clone();
+        let extract_list_folder = list_weak.clone();
+        let extract_window_folder = window_weak.clone();
+        let extract_location_folder = location_ref.clone();
+        let extract_status_folder = status_ref.clone();
+        extract_folder_button.connect_clicked(move |_| {
+            if let (Some(window), Some(nav), Some(list)) = (
+                extract_window_folder.as_ref().and_then(|weak| weak.upgrade()),
+                extract_nav_folder.upgrade(),
+                extract_list_folder.upgrade(),
+            ) {
+                extract_archive(&window, &extract_target_folder, true, &nav, &list, &extract_location_folder, &extract_status_folder);
             }
         });
 
@@ -3599,13 +3638,17 @@ fn attach_grid_actions(
     let properties_button = gtk::Button::with_label("Properties…");
     let open_with_button = gtk::Button::with_label("Open With…");
     open_with_button.set_visible(!nav.borrow().trash_mode && path.is_file());
+    let extract_here_button = gtk::Button::with_label("Extract Here");
+    extract_here_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
+    let extract_folder_button = gtk::Button::with_label("Extract to Folder");
+    extract_folder_button.set_visible(!nav.borrow().trash_mode && loaf_core::archive::is_archive(path));
     let rename_button = gtk::Button::with_label("Rename…");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &open_with_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &open_with_button, &extract_here_button, &extract_folder_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -3673,6 +3716,37 @@ fn attach_grid_actions(
                 vec![open_with_target.clone()]
             };
             show_open_with_dialog(&window, &paths, &open_with_status);
+        }
+    });
+
+    let extract_target = target.to_path_buf();
+    let extract_nav = nav_weak.clone();
+    let extract_list = list_weak.clone();
+    let extract_window = window_weak.clone();
+    let extract_location = location_ref.clone();
+    let extract_status = status_ref.clone();
+    extract_here_button.connect_clicked(move |_| {
+        if let (Some(window), Some(nav), Some(list)) = (
+            extract_window.as_ref().and_then(|weak| weak.upgrade()),
+            extract_nav.upgrade(),
+            extract_list.upgrade(),
+        ) {
+            extract_archive(&window, &extract_target, false, &nav, &list, &extract_location, &extract_status);
+        }
+    });
+    let extract_target_folder = target.to_path_buf();
+    let extract_nav_folder = nav_weak.clone();
+    let extract_list_folder = list_weak.clone();
+    let extract_window_folder = window_weak.clone();
+    let extract_location_folder = location_ref.clone();
+    let extract_status_folder = status_ref.clone();
+    extract_folder_button.connect_clicked(move |_| {
+        if let (Some(window), Some(nav), Some(list)) = (
+            extract_window_folder.as_ref().and_then(|weak| weak.upgrade()),
+            extract_nav_folder.upgrade(),
+            extract_list_folder.upgrade(),
+        ) {
+            extract_archive(&window, &extract_target_folder, true, &nav, &list, &extract_location_folder, &extract_status_folder);
         }
     });
 
