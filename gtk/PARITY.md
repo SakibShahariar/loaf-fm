@@ -13,7 +13,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 | `src/listing.rs` | Partial | Shared scan/sort/filter is reused; complete incremental updates, grouping, date buckets, hidden/backup handling, thumbnail policy, and all sort keys. |
 | Sidebar in `qml/Sidebar.qml` | Partial | Recent, XDG places, bookmarks, Starred, and Trash have a basic surface; still need custom tabs, sections, devices, network, collapse/reorder/edit, drag/drop, and full sidebar settings. |
 | Search in `qml/main.qml`, `src/search.rs` | Partial | Recursive/content search, type/size/date/case/regex filters, home scope, relevance ranking, and persistent saved searches exist; finish search-scope transitions, result actions/details, and exact Qt behavior. |
-| Drag and drop | Not started | File drops, internal moves/copies, sidebar targets, trash drops, URI lists, and conflict handling. |
+| Drag and drop | Partial | External URI/file-list drops onto folder rows and grid cards copy asynchronously; implement internal file drag sources, move/link actions, folder-background drops, sidebar/bookmark/Trash targets, tab drops, right-click drop menus, and conflict handling. |
 | Clipboard and Open With | Partial | Pane-aware copy/cut/paste, cross-pane paste, keyboard shortcuts, and publishing freedesktop URI-list plus GNOME copied-files clipboard targets exist; receiving external file clipboard payloads, app compatibility across mixed selections, Loaf internal-app choice, path copying, and MTP clipboard behavior remain. |
 
 ## File operations and lifecycle
