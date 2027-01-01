@@ -6445,6 +6445,24 @@ mod tests {
     }
 
     #[test]
+    fn archive_virtual_paths_round_trip_with_encoded_file_uris() {
+        let archive = PathBuf::from("/tmp/a file #1.zip");
+        let root = archive_root_uri(&archive);
+        assert_eq!(parse_archive_location(&root), Some((archive.clone(), String::new())));
+        let member = archive_member_uri(&archive, "nested/folder/file.txt", false);
+        assert_eq!(
+            parse_archive_location(&member),
+            Some((archive.clone(), "nested/folder/file.txt".into()))
+        );
+        let directory = archive_member_uri(&archive, "nested/folder", true);
+        assert!(directory.to_string_lossy().ends_with('/'));
+        assert_eq!(
+            parse_archive_location(&directory),
+            Some((archive, "nested/folder".into()))
+        );
+    }
+
+    #[test]
     fn file_checksums_match_known_vectors() {
         let path = std::env::temp_dir().join(format!("loaf-checksum-{}", std::process::id()));
         std::fs::write(&path, b"abc").unwrap();
