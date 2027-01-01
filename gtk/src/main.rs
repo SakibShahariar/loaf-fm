@@ -10438,3 +10438,51 @@ mod checksum_verification_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
+
+
+#[cfg(test)]
+mod disk_usage_chart_tests {
+    use super::*;
+
+    fn ring(depth: usize, start: f64, end: f64, node_id: usize) -> disk_usage::Ring {
+        disk_usage::Ring {
+            node_id: Some(node_id),
+            parent_id: 0,
+            depth,
+            name: format!("node-{node_id}"),
+            is_dir: true,
+            allocated: 100,
+            start,
+            end,
+            color_slot: node_id,
+        }
+    }
+
+    #[test]
+    fn disk_usage_chart_hit_testing_selects_correct_ring_and_sector() {
+        let rings = vec![
+            ring(0, 0.0, 0.5, 1),
+            ring(0, 0.5, 1.0, 2),
+            ring(1, 0.0, 0.5, 3),
+        ];
+        let (width, height) = (320.0, 320.0);
+        let cx = width / 2.0;
+        let cy = height / 2.0;
+        let outer = width / 2.0 - 4.0;
+        let inner = outer * 0.41;
+        let radius = inner + (outer - inner) / 6.0;
+        assert_eq!(disk_usage_ring_at(&rings, cx, cy - radius, width, height), Some(0));
+        assert_eq!(disk_usage_ring_at(&rings, cx, cy + radius, width, height), Some(1));
+        let second_ring_radius = inner + (outer - inner) / 2.0;
+        assert_eq!(disk_usage_ring_at(&rings, cx, cy - second_ring_radius, width, height), Some(2));
+    }
+
+    #[test]
+    fn disk_usage_chart_hit_testing_rejects_hole_outside_and_invalid_coordinates() {
+        let rings = vec![ring(0, 0.0, 1.0, 1)];
+        assert_eq!(disk_usage_ring_at(&rings, 160.0, 160.0, 320.0, 320.0), None);
+        assert_eq!(disk_usage_ring_at(&rings, 0.0, 0.0, 320.0, 320.0), None);
+        assert_eq!(disk_usage_ring_at(&rings, f64::NAN, 160.0, 320.0, 320.0), None);
+        assert_eq!(disk_usage_ring_at(&[], 160.0, 80.0, 320.0, 320.0), None);
+    }
+}
