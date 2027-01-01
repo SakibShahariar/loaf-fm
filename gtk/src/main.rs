@@ -3083,7 +3083,7 @@ fn render_archive_preview_directory(
     current: Rc<RefCell<String>>,
     breadcrumb: &gtk::Label,
     status: &gtk::Label,
-    up: &gtk::Button,
+    up: gtk::Button,
     archive: PathBuf,
     parent: gtk::Window,
 ) {
@@ -3133,7 +3133,7 @@ fn render_archive_preview_directory(
             let parent = parent.clone();
             button.connect_clicked(move |_| {
                 *current.borrow_mut() = entry.path.clone();
-                render_archive_preview_directory(&list, entries.clone(), current.clone(), &breadcrumb, &status, &up, archive.clone(), parent.clone());
+                render_archive_preview_directory(&list, entries.clone(), current.clone(), &breadcrumb, &status, up.clone(), archive.clone(), parent.clone());
             });
         } else {
             let archive = archive.clone();
@@ -3192,7 +3192,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
                     current.clone(),
                     &breadcrumb_for_result,
                     &status_for_result,
-                    &up_for_result,
+                    up_for_result.clone(),
                     archive.clone(),
                     parent.clone(),
                 );
@@ -3203,6 +3203,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
                 let parent = parent.clone();
                 let entries_for_up = entries.clone();
                 let current_for_up = current.clone();
+                let up_for_navigation = up_for_result.clone();
                 up_for_result.connect_clicked(move |_| {
                     let directory = current_for_up.borrow().clone();
                     let parent_directory = Path::new(&directory).parent().unwrap_or(Path::new(""));
@@ -3213,7 +3214,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
                         current_for_up.clone(),
                         &breadcrumb,
                         &status,
-                        &up_for_result,
+                        up_for_navigation.clone(),
                         archive.clone(),
                         parent.clone(),
                     );
