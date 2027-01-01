@@ -3512,11 +3512,7 @@ fn batch_rename_preview(
         None
     };
     let number_pattern = regex::Regex::new(r"#+").expect("static numbering regex");
-    let sources: std::collections::HashSet<PathBuf> =
-        items.iter().map(|(path, _, _)| path.clone()).collect();
-    let mut targets = std::collections::HashSet::new();
-    let mut pairs = Vec::new();
-    let mut lines = Vec::new();
+    let mut proposals = Vec::with_capacity(items.len());
 
     for (index, (path, original, is_dir)) in items.iter().enumerate() {
         let (base, extension) = if !is_dir {
@@ -3572,26 +3568,39 @@ fn batch_rename_preview(
         }.trim().to_string();
 
         if new_name.is_empty() || new_name == "." || new_name == ".."
-            || new_name.contains('/') || new_name.contains('\0')
+            || new_name.contains('/') || new_name.contains('\\0')
         {
             return Err(format!("Invalid new name for {original}"));
         }
+        proposals.push((path.clone(), original.clone(), new_name));
+    }
+
+    let changed_sources: std::collections::HashSet<PathBuf> = proposals.iter()
+        .filter_map(|(path, _, new_name)| {
+            let target = path.parent().unwrap_or(Path::new("/")).join(new_name);
+            (target != *path).then_some(path.clone())
+        })
+        .collect();
+    let mut targets = std::collections::HashSet::new();
+    let mut pairs = Vec::new();
+    let mut lines = Vec::new();
+    for (path, original, new_name) in proposals {
         let target = path.parent().unwrap_or(Path::new("/")).join(&new_name);
-        if target != *path {
+        if target != path {
             if !targets.insert(target.clone()) {
                 return Err(format!("Several items would be renamed to {new_name}"));
             }
-            if std::fs::symlink_metadata(&target).is_ok() && !sources.contains(&target) {
+            if std::fs::symlink_metadata(&target).is_ok() && !changed_sources.contains(&target) {
                 return Err(format!("An item named {new_name} already exists"));
             }
-            pairs.push((path.clone(), target.clone()));
+            pairs.push((path, target));
         }
         lines.push(format!("{original}  →  {new_name}"));
     }
     if pairs.is_empty() {
         return Err("The preview contains no changes".into());
     }
-    Ok((pairs, lines.join("\n")))
+    Ok((pairs, lines.join("\\n")))
 }
 
 fn show_batch_rename_dialog(
