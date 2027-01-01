@@ -4282,7 +4282,7 @@ fn epub_rich_label(markup: &str, scale: f64) -> gtk::Label {
     label.set_selectable(true);
     label.set_hexpand(true);
     label.add_css_class("epub-reader-text");
-    label.connect_activate_link(|_, uri| open_safe_external_link(uri));
+    label.connect_activate_link(|_, uri| open_safe_external_link(uri).into());
     let css = gtk::CssProvider::new();
     css.load_from_data(&format!("label.epub-reader-text {{ font-size: {:.2}pt; }}", 12.0 * scale));
     label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -4706,7 +4706,7 @@ fn office_page_label(html: &str, scale: f64) -> gtk::Label {
     label.set_wrap(true);
     label.set_selectable(true);
     label.set_hexpand(true);
-    label.connect_activate_link(|_, uri| open_safe_external_link(uri));
+    label.connect_activate_link(|_, uri| open_safe_external_link(uri).into());
     let css = gtk::CssProvider::new();
     css.load_from_data(&format!("label {{ font-size: {:.2}pt; }}", 12.0 * scale));
     label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
