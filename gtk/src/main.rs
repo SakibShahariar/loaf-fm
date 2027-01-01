@@ -3096,7 +3096,7 @@ fn append_image_preview(body: &gtk::Box, path: &Path) {
     zoom_label.add_css_class("numeric");
     let zoom_in = gtk::Button::with_label("+");
     zoom_in.set_tooltip_text(Some("Zoom in"));
-    let zoom_reset = gtk::Button::with_label("Fit"));
+    let zoom_reset = gtk::Button::with_label("100%");
     zoom_reset.set_tooltip_text(Some("Reset image size"));
     toolbar.append(&zoom_out);
     toolbar.append(&zoom_label);
