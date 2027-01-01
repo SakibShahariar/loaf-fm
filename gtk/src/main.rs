@@ -6414,7 +6414,8 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                 result.remove_css_class("error");
                 return;
             }
-            let Some((md5, sha256)) = values.borrow().as_ref() else {
+            let current = values.borrow();
+            let Some((md5, sha256)) = current.as_ref() else {
                 result.set_text("Calculate checksums first");
                 return;
             };
