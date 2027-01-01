@@ -10940,6 +10940,16 @@ mod checksum_verification_tests {
     }
 
     #[test]
+    fn phosphor_icon_specs_validate_glyph_weight_and_color() {
+        assert!(parse_phosphor_icon_spec("glyph|regular|#5e5ce6|house").is_some());
+        assert!(parse_phosphor_icon_spec("glyph|duotone|#ABCDEF|house").is_some());
+        assert!(parse_phosphor_icon_spec("glyph|ultra|#5e5ce6|house").is_none());
+        assert!(parse_phosphor_icon_spec("glyph|regular|blue|house").is_none());
+        assert!(parse_phosphor_icon_spec("glyph|regular|#5e5ce6|not-a-glyph").is_none());
+        assert!(parse_phosphor_icon_spec("theme|regular|#5e5ce6|house").is_none());
+    }
+
+    #[test]
     fn custom_icon_filter_accepts_supported_formats_with_size_limit() {
         assert!(custom_icon_extension_allowed(Path::new("icon.PNG"), 1024));
         assert!(custom_icon_extension_allowed(Path::new("icon.svg"), 1024));
