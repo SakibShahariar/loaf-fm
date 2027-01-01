@@ -5932,8 +5932,19 @@ fn set_custom_icon_for_path(item: &Path, source: &Path) -> Result<(), String> {
 
 fn move_custom_icon_mapping(from: &Path, to: &Path) -> Result<(), String> {
     let mut icons = load_custom_icon_map();
-    let Some(icon) = icons.remove(&from.to_string_lossy().into_owned()) else { return Ok(()) };
-    icons.insert(to.to_string_lossy().into_owned(), icon);
+    let from = from.to_string_lossy().into_owned();
+    let to = to.to_string_lossy().into_owned();
+    let prefix = format!("{}/", from.trim_end_matches('/'));
+    let moved: Vec<(String, String)> = icons.iter()
+        .filter(|(key, _)| **key == from || key.starts_with(&prefix))
+        .map(|(key, icon)| {
+            let suffix = key.strip_prefix(&from).unwrap_or("");
+            (key.clone(), format!("{to}{suffix}"), icon.clone())
+        })
+        .map(|(old, new, icon)| { icons.remove(&old); (new, icon) })
+        .collect();
+    if moved.is_empty() { return Ok(()); }
+    for (key, icon) in moved { icons.insert(key, icon); }
     let map_path = custom_icon_map_path();
     if let Some(parent) = map_path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
