@@ -6462,6 +6462,28 @@ fn copy_selection_to_clipboard(
     ));
 }
 
+fn parse_file_clipboard_payload(mime: &str, data: &str) -> Option<FileClipboard> {
+    let mut lines = data.lines();
+    let cut = if mime == "x-special/gnome-copied-files" {
+        match lines.next()?.trim() {
+            "cut" => true,
+            "copy" => false,
+            _ => return None,
+        }
+    } else {
+        false
+    };
+    let mut paths = Vec::new();
+    for line in lines.map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        if let Some(path) = gtk::gio::File::for_uri(line).path() {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    (!paths.is_empty()).then_some(FileClipboard { paths, cut })
+}
+
 fn paste_clipboard_into(
     parent: &gtk::Window,
     clipboard: &Rc<RefCell<Option<FileClipboard>>>,
@@ -6475,7 +6497,63 @@ fn paste_clipboard_into(
     other_status: &gtk::Label,
 ) {
     let Some(payload) = clipboard.borrow().clone() else {
-        target_status.set_text("The file clipboard is empty");
+        let Some(display) = gtk::gdk::Display::default() else {
+            target_status.set_text("The desktop clipboard is unavailable");
+            return;
+        };
+        let system_clipboard = display.clipboard();
+        let parent_weak = parent.downgrade();
+        let clipboard_store = clipboard.clone();
+        let target_nav = target_nav.clone();
+        let target_list = target_list.clone();
+        let target_entry = target_entry.clone();
+        let target_status = target_status.clone();
+        let other_nav = other_nav.clone();
+        let other_list = other_list.clone();
+        let other_entry = other_entry.clone();
+        let other_status = other_status.clone();
+        target_status.set_text("Reading desktop clipboard…");
+        system_clipboard.read_async(
+            &["x-special/gnome-copied-files", "text/uri-list"],
+            gtk::glib::Priority::DEFAULT,
+            None::<&gtk::gio::Cancellable>,
+            move |result| {
+                let (stream, mime) = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        target_status.set_text(&format!("Could not read clipboard: {error}"));
+                        return;
+                    }
+                };
+                stream.read_bytes_async(
+                    16 * 1024 * 1024,
+                    gtk::glib::Priority::DEFAULT,
+                    None::<&gtk::gio::Cancellable>,
+                    move |result| {
+                        let bytes = match result {
+                            Ok(bytes) => bytes,
+                            Err(error) => {
+                                target_status.set_text(&format!("Could not read clipboard data: {error}"));
+                                return;
+                            }
+                        };
+                        let data = String::from_utf8_lossy(bytes.as_ref());
+                        let Some(payload) = parse_file_clipboard_payload(mime.as_str(), &data) else {
+                            target_status.set_text("Clipboard does not contain file paths");
+                            return;
+                        };
+                        *clipboard_store.borrow_mut() = Some(payload);
+                        if let Some(parent) = parent_weak.upgrade() {
+                            paste_clipboard_into(
+                                &parent, &clipboard_store,
+                                &target_nav, &target_list, &target_entry, &target_status,
+                                &other_nav, &other_list, &other_entry, &other_status,
+                            );
+                        }
+                    },
+                );
+            },
+        );
         return;
     };
     let destination_dir = target_nav.borrow().current.clone();
@@ -6541,6 +6619,14 @@ fn paste_clipboard_into(
         move |completed, failed, skipped, cancelled, error| {
             if cut && !cancelled && failed == 0 {
                 clipboard_after.borrow_mut().take();
+                // Only clear a clipboard still owned by this process. Never
+                // erase a newer copy operation from another application.
+                if let Some(display) = gtk::gdk::Display::default() {
+                    let system_clipboard = display.clipboard();
+                    if system_clipboard.is_local() {
+                        let _ = system_clipboard.set_content(None);
+                    }
+                }
             }
             let refresh_pane = |nav: &Rc<RefCell<Navigation>>, list: &gtk::ListBox,
                                 entry: &gtk::Entry, status: &gtk::Label| {
