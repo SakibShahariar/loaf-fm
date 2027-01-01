@@ -582,11 +582,15 @@ fn build_ui(app: &adw::Application) {
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_location.connect_activate(move |input| {
             let path = PathBuf::from(input.text().as_str());
             if path.is_dir() {
                 navigate(&nav, &path, true);
                 populate_files(&list, &path, &nav, &entry, &status_label);
+                update_navigation_buttons(&nav, &back, &forward, &up);
             } else {
                 status_label.set_text("That folder does not exist or cannot be opened");
             }
@@ -597,6 +601,9 @@ fn build_ui(app: &adw::Application) {
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_list.connect_row_activated(move |_, row| {
             let Some(name) = row.tooltip_text() else { return };
             let path = nav.borrow().current.join(name.as_str());
@@ -604,6 +611,7 @@ fn build_ui(app: &adw::Application) {
                 navigate(&nav, &path, true);
                 entry.set_text(&path.to_string_lossy());
                 populate_files(&list, &path, &nav, &entry, &status_label);
+                update_navigation_buttons(&nav, &back, &forward, &up);
             } else {
                 let uri = gtk::gio::File::for_path(&path).uri();
                 if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(
@@ -620,6 +628,9 @@ fn build_ui(app: &adw::Application) {
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_back.connect_clicked(move |_| {
             let target = {
                 let mut state = nav.borrow_mut();
@@ -634,6 +645,7 @@ fn build_ui(app: &adw::Application) {
                 entry.set_text(&path.to_string_lossy());
                 populate_files(&list, &path, &nav, &entry, &status_label);
             }
+            update_navigation_buttons(&nav, &back, &forward, &up);
         });
     }
     {
@@ -641,6 +653,9 @@ fn build_ui(app: &adw::Application) {
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_forward.connect_clicked(move |_| {
             let target = {
                 let mut state = nav.borrow_mut();
@@ -655,6 +670,7 @@ fn build_ui(app: &adw::Application) {
                 entry.set_text(&path.to_string_lossy());
                 populate_files(&list, &path, &nav, &entry, &status_label);
             }
+            update_navigation_buttons(&nav, &back, &forward, &up);
         });
     }
     {
@@ -662,6 +678,9 @@ fn build_ui(app: &adw::Application) {
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_up.connect_clicked(move |_| {
             let parent = nav.borrow().current.parent().map(Path::to_path_buf);
             if let Some(path) = parent {
@@ -669,6 +688,7 @@ fn build_ui(app: &adw::Application) {
                 entry.set_text(&path.to_string_lossy());
                 populate_files(&list, &path, &nav, &entry, &status_label);
             }
+            update_navigation_buttons(&nav, &back, &forward, &up);
         });
     }
     {
@@ -2096,6 +2116,18 @@ fn add_tab_middle_click_close<F: Fn() + 'static, S: Fn() + 'static>(
         close_tab_by_id(&nav, &secondary, &strip, &buttons, tab_id, &refresh, &refresh_secondary);
     });
     button.add_controller(gesture);
+}
+
+fn update_navigation_buttons(
+    nav: &Rc<RefCell<Navigation>>,
+    back: &gtk::Button,
+    forward: &gtk::Button,
+    up: &gtk::Button,
+) {
+    let state = nav.borrow();
+    back.set_sensitive(!state.back.is_empty());
+    forward.set_sensitive(!state.forward.is_empty());
+    up.set_sensitive(state.current.parent().is_some());
 }
 
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
