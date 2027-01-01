@@ -249,8 +249,8 @@ fn build_ui(app: &adw::Application) {
         item.set_margin_bottom(7);
         item.set_margin_start(10);
         item.set_margin_end(10);
-        item.append(&gtk::Image::from_icon_name(icon));
-        let place_label = gtk::Label::new(Some(title));
+        item.append(&gtk::Image::from_icon_name(&icon));
+        let place_label = gtk::Label::new(Some(&title));
         place_label.set_xalign(0.0);
         place_label.set_hexpand(true);
         item.append(&place_label);
