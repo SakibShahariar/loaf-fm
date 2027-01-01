@@ -4346,8 +4346,10 @@ fn start_recursive_search(
     let generation = nav.borrow().scan_generation.clone();
     generation.store(request_id, std::sync::atomic::Ordering::Relaxed);
     let query_text = query.to_string();
+    let ranking_query = query_text.to_lowercase();
+    let ranking_root = root.clone();
     let (sender, receiver) = std::sync::mpsc::channel::<Option<Vec<listing::Entry>>>();
-    status.set_text("Searching subfolders…");
+    status.set_text("Searching…");
     std::thread::spawn(move || {
         let request = loaf_core::search::Query {
             text: query_text,
@@ -4380,10 +4382,17 @@ fn start_recursive_search(
                         return gtk::glib::ControlFlow::Break;
                     }
                     results.extend(batch);
-                    results.sort_by(|a, b| {
-                        listing::natural_cmp(&a.name_lower, &b.name_lower)
-                            .then_with(|| a.path.cmp(&b.path))
-                    });
+                    let now = loaf_core::util::now_secs();
+                    results.sort_by_cached_key(|entry| (
+                        std::cmp::Reverse(loaf_core::search::relevance(
+                            Some(&ranking_root),
+                            &ranking_query,
+                            entry,
+                            now,
+                        )),
+                        entry.name_lower.clone(),
+                        entry.path.clone(),
+                    ));
                     render_files(&list, results.clone(), &nav, &location, &status);
                     status.set_text(&format!("Searching… {} result(s)", results.len()));
                 }
