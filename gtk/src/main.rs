@@ -557,6 +557,9 @@ fn build_ui(app: &adw::Application) {
         let status_label = secondary_status.clone();
         let initialized = split_initialized.clone();
         let area = secondary_area.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         split_toggle.connect_toggled(move |button| {
             let visible = button.is_active();
             button.set_label(if visible { "Hide Split" } else { "Split" });
@@ -574,6 +577,7 @@ fn build_ui(app: &adw::Application) {
                 initialized.set(true);
                 populate_files(&list, &path, &secondary, &location_entry, &status_label);
             }
+            update_navigation_buttons(&secondary, &back, &forward, &up);
         });
     }
 
@@ -697,6 +701,9 @@ fn build_ui(app: &adw::Application) {
         let entry = secondary_location.clone();
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_match.connect_clicked(move |_| {
             let path = primary.borrow().current.clone();
             {
@@ -707,6 +714,7 @@ fn build_ui(app: &adw::Application) {
             navigate(&nav, &path, false);
             entry.set_text(&path.to_string_lossy());
             populate_files(&list, &path, &nav, &entry, &status_label);
+            update_navigation_buttons(&nav, &back, &forward, &up);
         });
     }
     {
