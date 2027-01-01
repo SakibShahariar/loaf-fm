@@ -5855,6 +5855,59 @@ fn calculate_directory_size(root: &Path) -> (u64, u64, u64, u64) {
     (bytes, files, directories, errors)
 }
 
+
+#[cfg(unix)]
+fn calculate_directory_breakdown(root: &Path) -> Vec<(String, u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let root_device = match std::fs::symlink_metadata(root) {
+        Ok(metadata) => metadata.dev(),
+        Err(_) => return Vec::new(),
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else { return result };
+    for entry in entries.flatten() {
+        let child = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let mut stack = vec![child];
+        let mut logical = 0u64;
+        let mut allocated = 0u64;
+        while let Some(path) = stack.pop() {
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
+            if metadata.file_type().is_symlink() || metadata.dev() != root_device { continue; }
+            if metadata.is_dir() {
+                if let Ok(children) = std::fs::read_dir(&path) {
+                    stack.extend(children.flatten().map(|entry| entry.path()));
+                }
+            } else if metadata.is_file()
+                && (metadata.nlink() <= 1 || seen.insert((metadata.dev(), metadata.ino())))
+            {
+                logical = logical.saturating_add(metadata.len());
+                allocated = allocated.saturating_add(metadata.blocks().saturating_mul(512));
+            }
+        }
+        result.push((name, logical, allocated));
+    }
+    result.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    result
+}
+
+#[cfg(not(unix))]
+fn calculate_directory_breakdown(root: &Path) -> Vec<(String, u64, u64)> {
+    let mut result = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else { return result };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let logical = if path.is_dir() { calculate_directory_size(&path).0 } else {
+            std::fs::metadata(&path).map(|metadata| metadata.len()).unwrap_or(0)
+        };
+        result.push((name, logical, logical));
+    }
+    result.sort_by(|a, b| b.2.cmp(&a.2));
+    result
+}
+
 #[cfg(unix)]
 fn calculate_directory_allocated_size(root: &Path) -> u64 {
     use std::os::unix::fs::MetadataExt;
@@ -9866,6 +9919,32 @@ mod checksum_verification_tests {
         assert!(media.iter().any(|(label, value)| label == "Artist" && value == "Test Artist"));
         assert!(media.iter().any(|(label, value)| label == "Video Codec" && value == "h264"));
         assert!(media.iter().any(|(label, value)| label == "Audio Codec" && value == "aac"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_breakdown_deduplicates_hardlinks_and_skips_symlinks() {
+        use std::os::unix::fs::{symlink, MetadataExt};
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("loaf-breakdown-{}-{unique}", std::process::id()));
+        let nested = root.join("Nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        let file = root.join("first.bin");
+        let hard = nested.join("hard.bin");
+        std::fs::write(&file, vec![7u8; 8192]).unwrap();
+        std::fs::hard_link(&file, &hard).unwrap();
+        symlink(&file, root.join("linked.bin")).unwrap();
+        std::fs::write(nested.join("second.bin"), vec![8u8; 4096]).unwrap();
+        let rows = calculate_directory_breakdown(&root);
+        let first = rows.iter().find(|row| row.0 == "first.bin").unwrap();
+        let nested = rows.iter().find(|row| row.0 == "Nested").unwrap();
+        assert_eq!(first.1, 8192);
+        assert_eq!(first.2, std::fs::metadata(&file).unwrap().blocks() * 512);
+        assert_eq!(nested.1, 4096);
+        assert_eq!(nested.2, std::fs::metadata(&root.join("Nested/second.bin")).unwrap().blocks() * 512);
+        assert!(!rows.iter().any(|row| row.0 == "linked.bin"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
