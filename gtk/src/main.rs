@@ -5876,7 +5876,6 @@ fn render_disk_usage_focus(
         if focus.error_count > 0 { &format!(" · {} unreadable items", focus.error_count) } else { "" }
     ));
     while let Some(child) = entries_box.first_child() { entries_box.remove(&child); }
-    let total = focus.allocated;
     for entry in &focus.entries {
         let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -7529,6 +7528,8 @@ fn show_properties_dialog(
             button.set_sensitive(false);
             cancel_button.set_visible(true);
             status.set_text("Scanning folder hierarchy and allocated blocks…");
+            metrics.set_visible(false);
+            chart.set_visible(false);
             while let Some(child) = entries.first_child() { entries.remove(&child); }
             while let Some(child) = crumbs.first_child() { crumbs.remove(&child); }
             *tree_state.borrow_mut() = None;
