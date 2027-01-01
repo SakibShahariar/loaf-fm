@@ -2886,6 +2886,7 @@ fn choose_transfer_destination(
 #[derive(Clone)]
 struct GtkTransferMonitor {
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    paused: std::sync::Arc<std::sync::atomic::AtomicBool>,
     bytes_done: std::sync::Arc<std::sync::atomic::AtomicU64>,
     current: std::sync::Arc<std::sync::Mutex<String>>,
 }
@@ -2893,6 +2894,7 @@ impl GtkTransferMonitor {
     fn new() -> Self {
         Self {
             cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            paused: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             bytes_done: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             current: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
         }
@@ -2901,6 +2903,11 @@ impl GtkTransferMonitor {
 impl loaf_core::fsops::Monitor for GtkTransferMonitor {
     fn cancelled(&self) -> bool {
         self.cancelled.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn wait_if_paused(&self) {
+        while self.paused.load(std::sync::atomic::Ordering::Relaxed) && !self.cancelled() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
     fn advance(&self, bytes: u64, current: &Path) {
         self.bytes_done.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
@@ -2938,6 +2945,7 @@ fn start_transfer_with_progress(
         let mut failed = 0usize;
         let mut first_error = None;
         for (source, destination) in transfers {
+            loaf_core::fsops::Monitor::wait_if_paused(&worker_monitor);
             if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
                 break;
             }
@@ -2989,16 +2997,32 @@ fn start_transfer_with_progress(
     let progress_bar = gtk::ProgressBar::new();
     progress_bar.set_show_text(true);
     progress_bar.set_text(Some("Preparing…"));
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    controls.set_halign(gtk::Align::End);
+    let pause_button = gtk::Button::with_label("Pause");
     let cancel_button = gtk::Button::with_label("Cancel");
-    cancel_button.set_halign(gtk::Align::End);
+    controls.append(&pause_button);
+    controls.append(&cancel_button);
     progress_box.append(&progress_title);
     progress_box.append(&progress_detail);
     progress_box.append(&progress_bar);
-    progress_box.append(&cancel_button);
+    progress_box.append(&controls);
     progress_window.set_child(Some(&progress_box));
     {
+        let paused = monitor.paused.clone();
+        pause_button.connect_clicked(move |button| {
+            let now_paused = !paused.load(std::sync::atomic::Ordering::Relaxed);
+            paused.store(now_paused, std::sync::atomic::Ordering::Relaxed);
+            button.set_label(if now_paused { "Resume" } else { "Pause" });
+        });
+    }
+    {
         let cancelled = monitor.cancelled.clone();
+        let paused = monitor.paused.clone();
+        let pause_button = pause_button.clone();
         cancel_button.connect_clicked(move |button| {
+            paused.store(false, std::sync::atomic::Ordering::Relaxed);
+            pause_button.set_sensitive(false);
             cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
             button.set_sensitive(false);
             button.set_label("Cancelling…");
@@ -3009,6 +3033,7 @@ fn start_transfer_with_progress(
     let bytes_done = monitor.bytes_done.clone();
     let current = monitor.current.clone();
     let cancelled = monitor.cancelled.clone();
+    let monitor_paused = monitor.paused.clone();
     let mut total_bytes = None::<u64>;
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
         let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
@@ -3033,6 +3058,8 @@ fn start_transfer_with_progress(
         }
         if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             progress_detail.set_text("Cancelling safely and cleaning up incomplete copies…");
+        } else if monitor_paused.load(std::sync::atomic::Ordering::Relaxed) {
+            progress_detail.set_text("Paused");
         }
         match receiver.try_recv() {
             Ok(("measured", bytes, _, _, _)) => {
