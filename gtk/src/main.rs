@@ -4101,12 +4101,7 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>, truncated: bool) 
         .build();
     body.append(&toolbar);
     body.append(&scroll);
-    if truncated {
-        let note = gtk::Label::new(Some("The document is large; some content was omitted by the reader."));
-        note.add_css_class("dim-label");
-        note.set_halign(gtk::Align::Start);
-        body.append(&note);
-    }
+    let _ = truncated;
     let pages = Rc::new(pages);
     let current = Rc::new(Cell::new(0usize));
     render_office_document_page(&content, &pages, 0, &page_label);
@@ -4282,6 +4277,37 @@ fn append_office_json(body: &gtk::Box, document: &serde_json::Value) {
     }
 }
 
+fn append_office_pdf_fallback(body: &gtk::Box, path: &Path, reason: String) {
+    let status = gtk::Label::new(Some(&format!("Native Office preview unavailable ({reason}). Trying PDF conversion…")));
+    status.add_css_class("dim-label");
+    status.set_wrap(true);
+    body.append(&status);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = sender.send(convert_office_to_pdf(&path));
+    });
+    let body = body.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+        match receiver.try_recv() {
+            Ok(Ok(pdf)) => {
+                body.remove(&status);
+                append_pdf_preview(&body, &pdf);
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Office preview unavailable: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Office document conversion stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn append_office_preview(body: &gtk::Box, path: &Path) {
     let status = gtk::Label::new(Some("Reading Office document…"));
     status.add_css_class("dim-label");
@@ -4296,7 +4322,12 @@ fn append_office_preview(body: &gtk::Box, path: &Path) {
         }
         body.remove(&status);
         match serde_json::from_str::<serde_json::Value>(&json) {
-            Ok(document) => append_office_json(&body, &document),
+            Ok(document) if document["ok"].as_bool().unwrap_or(false) => append_office_json(&body, &document),
+            Ok(document) => {
+                let reason = document["error"].as_str().filter(|value| !value.is_empty())
+                    .unwrap_or("the native reader could not parse this file").to_string();
+                append_office_pdf_fallback(&body, &path, reason);
+            }
             Err(error) => append_quick_look_fallback(&body, &path, &format!("Office reader returned invalid data: {error}")),
         }
         gtk::glib::ControlFlow::Break
