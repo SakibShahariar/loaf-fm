@@ -5536,6 +5536,10 @@ fn request_pdf_page(
     });
 }
 
+fn pdf_fit_width_render_size(viewport_width: i32) -> u32 {
+    viewport_width.saturating_sub(32).clamp(700, 2800) as u32
+}
+
 fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     toolbar.set_halign(gtk::Align::Center);
@@ -5553,6 +5557,8 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     zoom_in.set_tooltip_text(Some("Zoom in"));
     let zoom_reset = gtk::Button::with_label("Reset");
     zoom_reset.set_tooltip_text(Some("Reset zoom to 100%"));
+    let fit_width = gtk::Button::with_label("Fit Width");
+    fit_width.set_tooltip_text(Some("Fit the PDF page to the available viewer width"));
     toolbar.append(&previous);
     toolbar.append(&page_label);
     toolbar.append(&next);
@@ -5560,6 +5566,7 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     toolbar.append(&zoom_label);
     toolbar.append(&zoom_in);
     toolbar.append(&zoom_reset);
+    toolbar.append(&fit_width);
 
     let status = gtk::Label::new(Some("Preparing PDF preview…"));
     status.add_css_class("dim-label");
@@ -5667,6 +5674,25 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
         zoom_reset.connect_clicked(move |_| {
             width.set(1400);
             update_zoom();
+            request_pdf_page(path.clone(), current.get(), picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
+        let current = current_page.clone();
+        let width = render_width.clone();
+        let scroll = scroll.clone();
+        let zoom_label = zoom_label.clone();
+        fit_width.connect_clicked(move |_| {
+            let target = pdf_fit_width_render_size(scroll.width());
+            width.set(target);
+            zoom_label.set_text("Fit width");
             request_pdf_page(path.clone(), current.get(), picture.clone(), page_label.clone(), status.clone(), count.clone(), previous_button.clone(), next_button.clone(), width.get());
         });
     }
@@ -13310,6 +13336,13 @@ mod tests {
         ];
         assert_eq!(archive_preview_children(&entries, "").len(), 1);
         assert_eq!(archive_preview_children(&entries, "/folder/").len(), 1);
+    }
+
+    #[test]
+    fn pdf_fit_width_respects_rendering_bounds_and_viewport_gutter() {
+        assert_eq!(pdf_fit_width_render_size(640), 700);
+        assert_eq!(pdf_fit_width_render_size(1032), 1000);
+        assert_eq!(pdf_fit_width_render_size(5000), 2800);
     }
 
     #[test]
