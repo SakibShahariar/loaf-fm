@@ -1061,11 +1061,14 @@ fn build_ui(app: &adw::Application) {
     secondary_move_other.set_tooltip_text(Some("Move selected second-pane items to the primary pane"));
     let secondary_new_folder = gtk::Button::with_label("New Folder");
     secondary_new_folder.set_tooltip_text(Some("Create a folder in the second pane (Ctrl+Shift+N)"));
+    let secondary_new_file = gtk::Button::with_label("New File");
+    secondary_new_file.set_tooltip_text(Some("Create a file in the second pane"));
     let secondary_batch_rename = gtk::Button::with_label("Batch Rename…");
     secondary_batch_rename.set_tooltip_text(Some("Batch rename selected items in the second pane"));
     secondary_toolbar.append(&secondary_copy_other);
     secondary_toolbar.append(&secondary_move_other);
     secondary_toolbar.append(&secondary_new_folder);
+    secondary_toolbar.append(&secondary_new_file);
     let secondary_new_template = gtk::MenuButton::new();
     secondary_new_template.set_child(Some(&gtk::Label::new(Some("New from Template"))));
     secondary_new_template.set_tooltip_text(Some("Create a file from an XDG template in the second pane"));
@@ -1337,6 +1340,18 @@ fn build_ui(app: &adw::Application) {
         secondary_new_folder.connect_clicked(move |_| {
             if let Some(parent) = parent.upgrade() {
                 show_create_folder_dialog(&parent, &nav, &list, &entry, &status_label);
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let parent = window.downgrade();
+        secondary_new_file.connect_clicked(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                show_create_file_dialog(&parent, &nav, &list, &entry, &status_label);
             }
         });
     }
