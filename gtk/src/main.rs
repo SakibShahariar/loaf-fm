@@ -6433,6 +6433,67 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     storage_note.set_wrap(true);
     storage_note.add_css_class("dim-label");
     storage_page.append(&storage_note);
+    let filesystem_button = gtk::Button::with_label("Check Filesystem Capacity");
+    let filesystem_result = gtk::Label::new(None);
+    filesystem_result.set_xalign(0.0);
+    filesystem_result.set_selectable(true);
+    filesystem_result.set_wrap(true);
+    storage_page.append(&filesystem_button);
+    storage_page.append(&filesystem_result);
+    {
+        let path = path.to_path_buf();
+        let output = filesystem_result.clone();
+        filesystem_button.connect_clicked(move |button| {
+            button.set_sensitive(false);
+            output.set_text("Checking filesystem capacity…");
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let path = path.clone();
+            std::thread::spawn(move || {
+                use gtk::gio::prelude::FileExt;
+                let file = gtk::gio::File::for_path(&path);
+                let result = file.query_filesystem_info(
+                    "filesystem::size,filesystem::free",
+                    None::<&gtk::gio::Cancellable>,
+                ).map(|info| {
+                    let total = info.attribute_uint64("filesystem::size");
+                    let free = info.attribute_uint64("filesystem::free");
+                    (total, free)
+                }).map_err(|error| error.to_string());
+                let _ = sender.send(result);
+            });
+            let output = output.clone();
+            let button = button.clone();
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                match receiver.try_recv() {
+                    Ok(Ok((total, free))) if total > 0 => {
+                        let used = total.saturating_sub(free);
+                        output.set_text(&format!(
+                            "Used: {} · Free: {} · Total: {}",
+                            format_size(used), format_size(free), format_size(total)
+                        ));
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Ok(Ok(_)) => {
+                        output.set_text("Filesystem capacity information is unavailable.");
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        output.set_text(&format!("Could not read filesystem capacity: {error}"));
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        output.set_text("Filesystem capacity check failed.");
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                }
+            });
+        });
+    }
     checksums_page.append(&checksum_button);
     let checksum_result = gtk::Label::new(None);
     checksum_result.set_xalign(0.0);
