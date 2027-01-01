@@ -7533,6 +7533,97 @@ fn show_properties_dialog(
             chooser.present();
         });
     }
+    let phosphor_button = gtk::Button::with_label("Choose Phosphor Glyph…");
+    phosphor_button.set_visible(can_change_icon);
+    icon_actions.append(&phosphor_button);
+    {
+        let parent = parent.clone();
+        let path = path.to_path_buf();
+        let note = icon_note.clone();
+        let reset = reset_icon_button.clone();
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        phosphor_button.connect_clicked(move |_| {
+            let chooser = gtk::Dialog::builder()
+                .title("Choose Phosphor Glyph")
+                .transient_for(&parent)
+                .modal(true)
+                .default_width(480)
+                .default_height(620)
+                .build();
+            chooser.add_button("Close", gtk::ResponseType::Close);
+            let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            panel.set_margin_top(12); panel.set_margin_bottom(12);
+            panel.set_margin_start(12); panel.set_margin_end(12);
+            let search = gtk::SearchEntry::new();
+            search.set_placeholder_text(Some("Search 1,500+ Phosphor icons"));
+            let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let weight = gtk::DropDown::from_strings(&["Regular", "Bold", "Fill", "Duotone", "Light", "Thin"]);
+            weight.set_hexpand(true);
+            let color = gtk::Entry::builder().text("#5e5ce6").placeholder_text("#RRGGBB").width_chars(9).build();
+            controls.append(&weight); controls.append(&color);
+            let rows = gtk::ListBox::new();
+            rows.set_selection_mode(gtk::SelectionMode::None);
+            let mut names: Vec<String> = phosphor::glyphs().keys().cloned().collect();
+            names.sort();
+            for name in names {
+                let Some(glyph) = phosphor::codepoint(&name) else { continue };
+                let row = gtk::ListBoxRow::new();
+                row.set_widget_name(&name);
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                line.set_margin_top(4); line.set_margin_bottom(4);
+                line.set_margin_start(8); line.set_margin_end(8);
+                let sample = gtk::Label::new(Some(&glyph.to_string()));
+                sample.set_width_request(36);
+                sample.set_tooltip_text(Some("Phosphor glyph preview"));
+                let label = gtk::Label::new(Some(&name));
+                label.set_xalign(0.0); label.set_hexpand(true);
+                line.append(&sample); line.append(&label);
+                row.set_child(Some(&line)); rows.append(&row);
+            }
+            let filter_rows = rows.clone();
+            search.connect_search_changed(move |entry| {
+                let query = entry.text().to_ascii_lowercase();
+                let mut child = filter_rows.first_child();
+                while let Some(widget) = child {
+                    child = widget.next_sibling();
+                    if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                        row.set_visible(query.is_empty() || row.widget_name().to_ascii_lowercase().contains(&query));
+                    }
+                }
+            });
+            panel.append(&search); panel.append(&controls);
+            panel.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let scroll = gtk::ScrolledWindow::builder().vexpand(true).child(&rows).build();
+            panel.append(&scroll);
+            chooser.content_area().append(&panel);
+            let path = path.clone(); let note = note.clone(); let reset = reset.clone();
+            let nav = nav.clone(); let list = list.clone(); let location = location.clone(); let status = status.clone();
+            let chooser_done = chooser.clone();
+            rows.connect_row_activated(move |_, row| {
+                let name = row.widget_name().to_string();
+                let selected_weight = match weight.selected() {
+                    1 => "bold", 2 => "fill", 3 => "duotone", 4 => "light", 5 => "thin", _ => "regular",
+                };
+                let selected_color = color.text().to_string();
+                match set_phosphor_icon_for_path(&path, &name, selected_weight, &selected_color) {
+                    Ok(()) => {
+                        note.set_text(&format!("Phosphor · {selected_weight} · {selected_color} · {name}"));
+                        reset.set_visible(true);
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
+                        status.set_text("Phosphor glyph icon updated");
+                        chooser_done.close();
+                    }
+                    Err(error) => status.set_text(&format!("Could not set Phosphor glyph: {error}")),
+                }
+            });
+            chooser.connect_response(|dialog, _| dialog.close());
+            chooser.present();
+        });
+    }
     {
         let path = path.to_path_buf();
         let preview = icon_preview.clone();
