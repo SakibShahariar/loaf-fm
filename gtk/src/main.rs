@@ -1,4 +1,5 @@
 use adw::prelude::*;
+use gtk::gio::prelude::InputStreamExt;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
@@ -6632,7 +6633,7 @@ fn paste_clipboard_into(
                 if let Some(display) = gtk::gdk::Display::default() {
                     let system_clipboard = display.clipboard();
                     if system_clipboard.is_local() {
-                        let _ = system_clipboard.set_content(None);
+                        let _ = system_clipboard.set_content(None::<&gtk::gdk::ContentProvider>);
                     }
                 }
             }
