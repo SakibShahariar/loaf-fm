@@ -1340,7 +1340,7 @@ fn build_ui(app: &adw::Application) {
         let forward = secondary_forward.clone();
         let up = secondary_up.clone();
         secondary_up.connect_clicked(move |_| {
-            let parent = nav.borrow().current.parent().map(Path::to_path_buf);
+            let parent = parent_location(&nav.borrow().current);
             if let Some(path) = parent {
                 navigate(&nav, &path, true);
                 entry.set_text(&path.to_string_lossy());
@@ -1721,7 +1721,7 @@ fn build_ui(app: &adw::Application) {
             let split_visible = state.split_visible;
             back.set_sensitive(!state.back.is_empty());
             forward.set_sensitive(!state.forward.is_empty());
-            up.set_sensitive(current.parent().is_some());
+            up.set_sensitive(parent_location(&current).is_some());
             drop(state);
             split.set_active(split_visible);
             entry.set_text(&current.to_string_lossy());
@@ -2886,7 +2886,7 @@ fn update_navigation_buttons(
     let state = nav.borrow();
     back.set_sensitive(!state.back.is_empty());
     forward.set_sensitive(!state.forward.is_empty());
-    up.set_sensitive(state.current.parent().is_some());
+    up.set_sensitive(parent_location(&state.current).is_some());
 }
 
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
@@ -2967,6 +2967,17 @@ fn parse_archive_location(location: &Path) -> Option<(PathBuf, String)> {
     let (archive_uri, member) = rest.split_once("!/")?;
     let archive_path = gtk::gio::File::for_uri(archive_uri).path()?;
     Some((archive_path, member.trim_matches('/').to_string()))
+}
+
+fn parent_location(path: &Path) -> Option<PathBuf> {
+    if let Some((archive, member)) = parse_archive_location(path) {
+        if member.is_empty() {
+            return None;
+        }
+        let parent = Path::new(&member).parent().unwrap_or(Path::new(""));
+        return Some(archive_member_uri(&archive, &parent.to_string_lossy(), true));
+    }
+    path.parent().map(Path::to_path_buf)
 }
 
 fn archive_modified_epoch(value: &str) -> i64 {
