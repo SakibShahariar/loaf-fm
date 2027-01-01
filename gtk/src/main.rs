@@ -6627,7 +6627,27 @@ fn show_properties_dialog(
     let permissions_page = page("Permissions", true);
     let open_with_page = page("Open With", is_file || is_dir);
     let checksums_page = page("Checksums", is_file);
-    overview_page.append(&heading);
+    let icon_key = path.to_string_lossy().into_owned();
+    let custom_icon_path = load_custom_icon_map().get(&icon_key).map(PathBuf::from)
+        .filter(|icon| icon.is_file());
+    let hero = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let icon_preview = if let Some(icon) = custom_icon_path.as_ref() {
+        gtk::Image::from_file(icon)
+    } else {
+        gtk::Image::from_icon_name(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" })
+    };
+    icon_preview.set_pixel_size(48);
+    icon_preview.set_valign(gtk::Align::Center);
+    let hero_heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    hero_heading.set_valign(gtk::Align::Center);
+    hero_heading.append(&heading);
+    let icon_note = gtk::Label::new(Some(if custom_icon_path.is_some() { "Custom icon" } else { "System icon" }));
+    icon_note.add_css_class("dim-label");
+    icon_note.set_xalign(0.0);
+    hero_heading.append(&icon_note);
+    hero.append(&icon_preview);
+    hero.append(&hero_heading);
+    overview_page.append(&hero);
     let is_symlink = metadata.as_ref().is_some_and(|value| value.file_type().is_symlink());
     let kind = if is_symlink { "Symbolic link" } else if is_dir { "Folder" } else if is_file { "File" } else { "Special item" };
     let mut facts = vec![format!("Type: {kind}"), format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display())];
@@ -6670,6 +6690,93 @@ fn show_properties_dialog(
     overview_note.set_wrap(true);
     overview_note.add_css_class("dim-label");
     overview_page.append(&overview_note);
+    let icon_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let change_icon_button = gtk::Button::with_label("Change Icon…");
+    let reset_icon_button = gtk::Button::with_label("Reset Icon");
+    let can_change_icon = !path.to_string_lossy().starts_with("archive://") && (is_file || is_dir);
+    change_icon_button.set_visible(can_change_icon);
+    reset_icon_button.set_visible(can_change_icon && custom_icon_path.is_some());
+    icon_actions.append(&change_icon_button);
+    icon_actions.append(&reset_icon_button);
+    overview_page.append(&icon_actions);
+    {
+        let parent = parent.clone();
+        let path = path.to_path_buf();
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        let preview = icon_preview.clone();
+        let note = icon_note.clone();
+        let reset = reset_icon_button.clone();
+        change_icon_button.connect_clicked(move |_| {
+            let chooser = gtk::FileChooserNative::builder()
+                .title("Choose Custom Icon")
+                .transient_for(&parent)
+                .modal(true)
+                .action(gtk::FileChooserAction::Open)
+                .accept_label("Choose")
+                .cancel_label("Cancel")
+                .build();
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("Supported icon images"));
+            for mime in ["image/png", "image/jpeg", "image/webp", "image/svg+xml", "image/x-icon"] {
+                filter.add_mime_type(mime);
+            }
+            chooser.add_filter(&filter);
+            let path = path.clone();
+            let nav = nav.clone();
+            let list = list.clone();
+            let location = location.clone();
+            let status = status.clone();
+            let preview = preview.clone();
+            let note = note.clone();
+            let reset = reset.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    if let Some(source) = chooser.file().and_then(|file| file.path()) {
+                        match set_custom_icon_for_path(&path, &source) {
+                            Ok(()) => {
+                                if let Some(icon) = load_custom_icon_map().get(&path.to_string_lossy().into_owned()) {
+                                    preview.set_from_file(Some(icon));
+                                    note.set_text("Custom icon");
+                                    reset.set_visible(true);
+                                }
+                                let current = nav.borrow().current.clone();
+                                populate_files(&list, &current, &nav, &location, &status);
+                                status.set_text("Custom icon updated");
+                            }
+                            Err(error) => status.set_text(&format!("Could not set custom icon: {error}")),
+                        }
+                    }
+                }
+                chooser.hide();
+            });
+            chooser.show();
+        });
+    }
+    {
+        let path = path.to_path_buf();
+        let preview = icon_preview.clone();
+        let note = icon_note.clone();
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        reset_icon_button.connect_clicked(move |_| {
+            match clear_custom_icon_for_path(&path) {
+                Ok(()) => {
+                    preview.set_from_icon_name(Some(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
+                    note.set_text("System icon");
+                    reset_icon_button.set_sensitive(false);
+                    let current = nav.borrow().current.clone();
+                    populate_files(&list, &current, &nav, &location, &status);
+                    status.set_text("Custom icon reset");
+                }
+                Err(error) => status.set_text(&format!("Could not reset custom icon: {error}")),
+            }
+        });
+    }
     let show_in_folder_button = gtk::Button::with_label("Show in Folder");
     show_in_folder_button.set_visible(!path.to_string_lossy().starts_with("archive://") && path.parent().is_some());
     overview_page.append(&show_in_folder_button);
