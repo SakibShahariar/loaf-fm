@@ -3799,33 +3799,35 @@ fn resolve_epub_image_path(chapter_path: &Path, source: &str) -> Option<PathBuf>
     (image.is_file() && image.starts_with(root)).then_some(image)
 }
 
-fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path) {
+fn epub_rich_label(markup: &str, scale: f64) -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.set_markup(markup);
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.set_selectable(true);
+    label.set_hexpand(true);
+    label.add_css_class("epub-reader-text");
+    let css = gtk::CssProvider::new();
+    css.load_from_data(&format!("label.epub-reader-text {{ font-size: {:.2}pt; }}", 12.0 * scale));
+    label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    label
+}
+
+fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path, scale: f64) {
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
     loop {
         let Some(relative) = lower[cursor..].find("<img") else {
             let tail = &html[cursor..];
             if !tail.trim().is_empty() {
-                let label = gtk::Label::new(None);
-                label.set_markup(&epub_html_to_pango(tail));
-                label.set_xalign(0.0);
-                label.set_wrap(true);
-                label.set_selectable(true);
-                label.set_hexpand(true);
-                parent.append(&label);
+                parent.append(&epub_rich_label(&epub_html_to_pango(tail), scale));
             }
             break;
         };
         let start = cursor + relative;
         let text = &html[cursor..start];
         if !text.trim().is_empty() {
-            let label = gtk::Label::new(None);
-            label.set_markup(&epub_html_to_pango(text));
-            label.set_xalign(0.0);
-            label.set_wrap(true);
-            label.set_selectable(true);
-            label.set_hexpand(true);
-            parent.append(&label);
+            parent.append(&epub_rich_label(&epub_html_to_pango(text), scale));
         }
         let Some(end_rel) = html[start..].find('>') else { break };
         let end = start + end_rel + 1;
@@ -3855,7 +3857,7 @@ fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path) 
     }
 }
 
-fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_core::epub::Chapter) {
+fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_core::epub::Chapter, scale: f64) {
     heading.set_text(if chapter.title.is_empty() { "Untitled chapter" } else { &chapter.title });
     while let Some(child) = content.first_child() {
         content.remove(&child);
@@ -3880,7 +3882,7 @@ fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_c
                 chapter_content.set_margin_bottom(24);
                 chapter_content.set_margin_start(18);
                 chapter_content.set_margin_end(18);
-                append_epub_html_widgets(&chapter_content, &html, &path);
+                append_epub_html_widgets(&chapter_content, &html, &path, scale);
                 let scroll = gtk::ScrolledWindow::builder()
                     .hexpand(true)
                     .vexpand(true)
@@ -3935,6 +3937,20 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                 header.append(&author);
                 body.append(&header);
 
+                let reader_toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                let zoom_out = gtk::Button::with_label("−");
+                zoom_out.set_tooltip_text(Some("Smaller text"));
+                let zoom_label = gtk::Label::new(Some("100%"));
+                zoom_label.add_css_class("numeric");
+                let zoom_in = gtk::Button::with_label("+");
+                zoom_in.set_tooltip_text(Some("Larger text"));
+                let zoom_reset = gtk::Button::with_label("Reset");
+                zoom_reset.set_tooltip_text(Some("Reset text size"));
+                reader_toolbar.append(&zoom_out);
+                reader_toolbar.append(&zoom_label);
+                reader_toolbar.append(&zoom_in);
+                reader_toolbar.append(&zoom_reset);
+                body.append(&reader_toolbar);
                 let chapter_heading = gtk::Label::new(Some("Choose a chapter"));
                 chapter_heading.add_css_class("title-3");
                 chapter_heading.set_xalign(0.0);
@@ -3960,6 +3976,8 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                 body.append(&split);
 
                 let chapters = Rc::new(book.chapters);
+                let text_scale = Rc::new(Cell::new(1.0f64));
+                let current_chapter = Rc::new(RefCell::new(chapters.first().cloned()));
                 for (index, chapter) in chapters.iter().enumerate() {
                     let label = if chapter.title.is_empty() {
                         format!("Chapter {}", index + 1)
@@ -3976,12 +3994,61 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                     let content = content.clone();
                     let heading = chapter_heading.clone();
                     let chapter = chapter.clone();
+                    let scale = text_scale.clone();
+                    let current = current_chapter.clone();
                     button.connect_clicked(move |_| {
-                        append_epub_chapter(&content, &heading, chapter.clone());
+                        *current.borrow_mut() = Some(chapter.clone());
+                        append_epub_chapter(&content, &heading, chapter.clone(), scale.get());
                     });
                 }
                 if let Some(first) = chapters.first() {
-                    append_epub_chapter(&content, &chapter_heading, first.clone());
+                    append_epub_chapter(&content, &chapter_heading, first.clone(), text_scale.get());
+                }
+                let update_scale_label = {
+                    let label = zoom_label.clone();
+                    let scale = text_scale.clone();
+                    move || label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32))
+                };
+                {
+                    let scale = text_scale.clone();
+                    let current = current_chapter.clone();
+                    let content = content.clone();
+                    let heading = chapter_heading.clone();
+                    let update = update_scale_label.clone();
+                    zoom_out.connect_clicked(move |_| {
+                        scale.set((scale.get() - 0.1).max(0.7));
+                        update();
+                        if let Some(chapter) = current.borrow().clone() {
+                            append_epub_chapter(&content, &heading, chapter, scale.get());
+                        }
+                    });
+                }
+                {
+                    let scale = text_scale.clone();
+                    let current = current_chapter.clone();
+                    let content = content.clone();
+                    let heading = chapter_heading.clone();
+                    let update = update_scale_label.clone();
+                    zoom_in.connect_clicked(move |_| {
+                        scale.set((scale.get() + 0.1).min(2.5));
+                        update();
+                        if let Some(chapter) = current.borrow().clone() {
+                            append_epub_chapter(&content, &heading, chapter, scale.get());
+                        }
+                    });
+                }
+                {
+                    let scale = text_scale.clone();
+                    let current = current_chapter.clone();
+                    let content = content.clone();
+                    let heading = chapter_heading.clone();
+                    zoom_reset.connect_clicked(move |_| {
+                        scale.set(1.0);
+                        update_scale_label();
+                        if let Some(chapter) = current.borrow().clone() {
+                            append_epub_chapter(&content, &heading, chapter, scale.get());
+                        }
+                    });
                 }
                 gtk::glib::ControlFlow::Break
             }
