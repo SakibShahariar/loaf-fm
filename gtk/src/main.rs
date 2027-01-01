@@ -3663,21 +3663,15 @@ fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path) 
             parent.append(&link);
         } else if let Some(image_path) = resolve_epub_image_path(chapter_path, &source) {
             let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(image_path));
-                picture.set_can_shrink(true);
-                picture.set_keep_aspect_ratio(true);
-                picture.set_hexpand(true);
-                picture.set_halign(gtk::Align::Fill);
-                picture.set_margin_top(8);
-                picture.set_margin_bottom(8);
+            picture.set_can_shrink(true);
+            picture.set_keep_aspect_ratio(true);
+            picture.set_hexpand(true);
+            picture.set_halign(gtk::Align::Fill);
+            picture.set_margin_top(8);
+            picture.set_margin_bottom(8);
             parent.append(&picture);
         } else {
-                let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt}]")));
-                label.add_css_class("dim-label");
-                label.set_xalign(0.0);
-                parent.append(&label);
-            }
-        } else {
-            let label = gtk::Label::new(Some(&format!("[Image: {alt}]")));
+            let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt}]")));
             label.add_css_class("dim-label");
             label.set_xalign(0.0);
             parent.append(&label);
