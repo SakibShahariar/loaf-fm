@@ -4319,7 +4319,7 @@ fn render_files(
         line.set_margin_end(12);
 
         let image = gtk::Image::from_icon_name(entry.system_icon);
-        image.set_pixel_size((24.0 * zoom).round() as i32);
+        image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
         let label = gtk::Label::new(Some(&name));
         label.set_xalign(0.0);
         label.set_hexpand(true);
@@ -4744,7 +4744,7 @@ fn render_files(
             child.set_visible(visible_paths.contains(&path));
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            card.set_size_request((132.0 * zoom).round() as i32, (124.0 * zoom).round() as i32);
+            card.set_size_request((132.0 * zoom).max(124.0).round() as i32, (124.0 * zoom).max(110.0).round() as i32);
             card.set_halign(gtk::Align::Fill);
             card.set_valign(gtk::Align::Fill);
             card.set_margin_top(10);
