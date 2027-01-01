@@ -3960,15 +3960,12 @@ fn render_files(
         star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&star_button);
         let rename_button = gtk::Button::with_label("Rename…");
-    let create_link_button = gtk::Button::with_label("Create Symbolic Link");
-    let duplicate_button = gtk::Button::with_label("Duplicate");
+        let create_link_button = gtk::Button::with_label("Create Symbolic Link");
+        let duplicate_button = gtk::Button::with_label("Duplicate");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
-        let create_link_button = gtk::Button::with_label("Create Symbolic Link");
-    let duplicate_button = gtk::Button::with_label("Duplicate");
         create_link_button.add_css_class("flat");
         menu.append(&create_link_button);
-        let duplicate_button = gtk::Button::with_label("Duplicate");
         duplicate_button.add_css_class("flat");
         menu.append(&duplicate_button);
         let copy_button = gtk::Button::with_label("Copy to…");
