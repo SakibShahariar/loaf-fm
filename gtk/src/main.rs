@@ -3088,28 +3088,26 @@ fn open_archive_member(uri: &Path, status: &gtk::Label) {
         std::sync::atomic::AtomicU64::new(1);
     let id = NEXT_MEMBER_OPEN_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let output_dir = std::env::temp_dir().join(format!("loaf-archive-member-{}-{id}", std::process::id()));
-    let output = output_dir.join(Path::new(&member).file_name().unwrap_or_default());
     status.set_text("Extracting archive member…");
     let (sender, receiver) = std::sync::mpsc::channel();
     let archive_for_worker = archive_path.clone();
     let member_for_worker = member.clone();
-    let output_for_worker = output.clone();
+    let output_dir_for_worker = output_dir.clone();
     std::thread::spawn(move || {
-        let result = std::fs::create_dir_all(&output_dir)
+        let result = std::fs::create_dir_all(&output_dir_for_worker)
             .map_err(|error| error.to_string())
             .and_then(|_| loaf_core::archive::extract_member(
                 &archive_for_worker,
                 &member_for_worker,
-                &output_for_worker,
+                &output_dir_for_worker,
                 "",
-                &|| false,
             ).map_err(|error| error.to_string()));
         let _ = sender.send(result);
     });
     let status = status.clone();
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
         match receiver.try_recv() {
-            Ok(Ok(())) => {
+            Ok(Ok(output)) => {
                 let uri = gtk::gio::File::for_path(&output).uri();
                 match gtk::gio::AppInfo::launch_default_for_uri(&uri, None::<&gtk::gio::AppLaunchContext>) {
                     Ok(()) => status.set_text("Opened archive member"),
