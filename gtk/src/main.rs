@@ -6189,6 +6189,13 @@ fn load_file_type_icon_map() -> std::collections::HashMap<String, String> {
 
 fn file_type_icon_key(path: &Path, is_dir: bool) -> Option<String> {
     if is_dir { return Some("folder".into()); }
+    if let Some(name) = path.file_name().and_then(|value| value.to_str()) {
+        match name.to_ascii_lowercase().as_str() {
+            "readme" | "license" | "copying" | "authors" | "changelog" | "news" => return Some("text".into()),
+            "makefile" | "dockerfile" | "containerfile" | "justfile" | "rakefile" | "gemfile" | "procfile" | ".gitignore" | ".gitattributes" | ".gitmodules" | ".editorconfig" => return Some("code".into()),
+            _ => {}
+        }
+    }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     let group = match ext.as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "svg" | "avif" | "heic" => "image",
@@ -11148,7 +11155,9 @@ mod checksum_verification_tests {
         assert_eq!(file_type_icon_key(Path::new("/tmp/disk.qcow2"), false).as_deref(), Some("disk-image"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/data.xyz"), false).as_deref(), Some("extension:xyz"));
         assert_eq!(file_type_icon_key(Path::new("/tmp/folder"), true).as_deref(), Some("folder"));
-        assert_eq!(file_type_icon_key(Path::new("/tmp/README"), false), None);
+        assert_eq!(file_type_icon_key(Path::new("/tmp/README"), false).as_deref(), Some("text"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/Makefile"), false).as_deref(), Some("code"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/.gitignore"), false).as_deref(), Some("code"));
     }
 
     #[test]
