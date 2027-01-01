@@ -5866,6 +5866,60 @@ fn calculate_directory_allocated_size(root: &Path) -> u64 {
 }
 
 
+
+fn custom_icon_map_path() -> PathBuf {
+    loaf_core::util::config_home().join("loaf-gtk/custom-icons.json")
+}
+
+fn load_custom_icon_map() -> std::collections::HashMap<String, String> {
+    std::fs::read(custom_icon_map_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn custom_icon_extension_allowed(path: &Path, size: u64) -> bool {
+    size > 0
+        && size <= 16 * 1024 * 1024
+        && path.extension().and_then(|value| value.to_str())
+            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "svg" | "ico"))
+}
+
+fn set_custom_icon_for_path(item: &Path, source: &Path) -> Result<(), String> {
+    if !item.exists() { return Err("The selected item no longer exists.".into()); }
+    let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    if !metadata.is_file() || !custom_icon_extension_allowed(source, metadata.len()) {
+        return Err("Choose a PNG, JPEG, WebP, SVG, or ICO image no larger than 16 MiB.".into());
+    }
+    let directory = loaf_core::util::data_home().join("loaf-gtk/custom-icons");
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos()).unwrap_or(0);
+    let extension = source.extension().and_then(|value| value.to_str()).unwrap_or("png").to_ascii_lowercase();
+    let destination = directory.join(format!("{:016x}-{stamp}.{extension}", std::process::id()));
+    std::fs::copy(source, &destination).map_err(|error| error.to_string())?;
+    let mut icons = load_custom_icon_map();
+    if let Some(previous) = icons.insert(item.to_string_lossy().into_owned(), destination.to_string_lossy().into_owned()) {
+        let _ = std::fs::remove_file(previous);
+    }
+    let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
+    if let Err(error) = loaf_core::util::write_atomic(&custom_icon_map_path(), &bytes) {
+        let _ = std::fs::remove_file(&destination);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+fn clear_custom_icon_for_path(item: &Path) -> Result<(), String> {
+    let mut icons = load_custom_icon_map();
+    if let Some(previous) = icons.remove(&item.to_string_lossy().into_owned()) {
+        let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
+        loaf_core::util::write_atomic(&custom_icon_map_path(), &bytes).map_err(|error| error.to_string())?;
+        let _ = std::fs::remove_file(previous);
+    }
+    Ok(())
+}
+
 fn metadata_category(key: &str) -> Option<(&'static str, &'static str)> {
     let key = key.rsplit(':').next().unwrap_or(key).to_ascii_lowercase();
     let row = match key.as_str() {
@@ -5975,6 +6029,7 @@ fn collect_media_metadata_from_json(
             }
         }
     }
+    drop(add);
     grouped
 }
 
