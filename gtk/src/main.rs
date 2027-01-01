@@ -2922,15 +2922,45 @@ fn show_rename_dialog(
             if new_name.is_empty() || new_name == "." || new_name == ".." || new_name.contains('/') {
                 status.set_text("Enter a valid file name");
             } else if let Some(parent) = source.parent() {
-                let destination = parent.join(new_name);
-                match loaf_core::fsops::rename_noreplace(&source, &destination) {
-                    Ok(()) => {
-                        let current = nav.borrow().current.clone();
-                        populate_files(&list, &current, &nav, &location, &status);
-                        status.set_text("Renamed successfully");
+                let directory = parent.to_path_buf();
+                let destination = directory.join(new_name);
+                let source = source.clone();
+                let new_name = new_name.to_string();
+                let (sender, receiver) = std::sync::mpsc::channel();
+                status.set_text("Renaming…");
+                std::thread::spawn(move || {
+                    let _ = sender.send(loaf_core::fsops::rename_noreplace(&source, &destination));
+                });
+                let nav = nav.clone();
+                let list = list.clone();
+                let location = location.clone();
+                let status = status.clone();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(())) => {
+                            // A rename may complete after navigation changes.
+                            // Refresh only the directory that actually changed.
+                            if nav.borrow().current == directory {
+                                populate_files(&list, &directory, &nav, &location, &status);
+                                status.set_text(&format!("Renamed to “{new_name}”"));
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => {
+                            if nav.borrow().current == directory {
+                                status.set_text(&format!("Could not rename: {error}"));
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            if nav.borrow().current == directory {
+                                status.set_text("Rename stopped unexpectedly");
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
                     }
-                    Err(error) => status.set_text(&format!("Could not rename: {error}")),
-                }
+                });
             }
         }
         dialog.close();
