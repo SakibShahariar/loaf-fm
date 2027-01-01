@@ -181,7 +181,7 @@ fn build_ui(app: &adw::Application) {
     let search_contents = gtk::CheckButton::with_label("Search Contents");
     search_contents.set_tooltip_text(Some("Also search inside small text files"));
     toolbar.append(&search_contents);
-    let (search_options_button, search_kind, search_min_size, search_max_size, search_case, search_regex) =
+    let (search_options_button, search_kind, search_min_size, search_max_size, search_after, search_before, search_case, search_regex) =
         build_search_options();
     toolbar.append(&search_options_button);
     toolbar.append(&show_hidden);
@@ -480,11 +480,13 @@ fn build_ui(app: &adw::Application) {
         let kind = search_kind.clone();
         let min_size = search_min_size.clone();
         let max_size = search_max_size.clone();
+        let after_date = search_after.clone();
+        let before_date = search_before.clone();
         let case_sensitive = search_case.clone();
         let regex = search_regex.clone();
         recursive_search_button.connect_clicked(move |_| {
             let query = query_entry.text().trim().to_string();
-            let criteria = search_criteria(&kind, &min_size, &max_size, &case_sensitive, &regex);
+            let criteria = search_criteria(&kind, &min_size, &max_size, &after_date, &before_date, &case_sensitive, &regex);
             if query.is_empty() && !criteria.narrows() {
                 status_label.set_text("Enter a search term or choose a search filter");
                 return;
@@ -646,7 +648,7 @@ fn build_ui(app: &adw::Application) {
     let secondary_search_contents = gtk::CheckButton::with_label("Contents");
     secondary_search_contents.set_tooltip_text(Some("Also search inside small text files"));
     secondary_toolbar.append(&secondary_search_contents);
-    let (secondary_search_options_button, secondary_search_kind, secondary_search_min_size, secondary_search_max_size, secondary_search_case, secondary_search_regex) =
+    let (secondary_search_options_button, secondary_search_kind, secondary_search_min_size, secondary_search_max_size, secondary_search_after, secondary_search_before, secondary_search_case, secondary_search_regex) =
         build_search_options();
     secondary_toolbar.append(&secondary_search_options_button);
     let secondary_copy_other = gtk::Button::with_label("Copy to Left");
@@ -709,11 +711,13 @@ fn build_ui(app: &adw::Application) {
         let kind = secondary_search_kind.clone();
         let min_size = secondary_search_min_size.clone();
         let max_size = secondary_search_max_size.clone();
+        let after_date = secondary_search_after.clone();
+        let before_date = secondary_search_before.clone();
         let case_sensitive = secondary_search_case.clone();
         let regex = secondary_search_regex.clone();
         secondary_recursive_search.connect_clicked(move |_| {
             let query = query_entry.text().trim().to_string();
-            let criteria = search_criteria(&kind, &min_size, &max_size, &case_sensitive, &regex);
+            let criteria = search_criteria(&kind, &min_size, &max_size, &after_date, &before_date, &case_sensitive, &regex);
             if query.is_empty() && !criteria.narrows() {
                 status_label.set_text("Enter a search term or choose a search filter");
                 return;
@@ -4163,6 +4167,8 @@ fn build_search_options() -> (
     gtk::DropDown,
     gtk::Entry,
     gtk::Entry,
+    gtk::Entry,
+    gtk::Entry,
     gtk::CheckButton,
     gtk::CheckButton,
 ) {
@@ -4177,12 +4183,16 @@ fn build_search_options() -> (
     let kind = gtk::DropDown::from_strings(&["Any type", "Files only", "Folders only"]);
     let min_size = gtk::Entry::builder().placeholder_text("Minimum size (bytes)").build();
     let max_size = gtk::Entry::builder().placeholder_text("Maximum size (bytes)").build();
+    let after_date = gtk::Entry::builder().placeholder_text("Modified after (YYYY-MM-DD)").build();
+    let before_date = gtk::Entry::builder().placeholder_text("Modified before (YYYY-MM-DD)").build();
     let case_sensitive = gtk::CheckButton::with_label("Case sensitive");
     let regex = gtk::CheckButton::with_label("Regular expression");
     panel.append(&gtk::Label::new(Some("Item type")));
     panel.append(&kind);
     panel.append(&min_size);
     panel.append(&max_size);
+    panel.append(&after_date);
+    panel.append(&before_date);
     panel.append(&case_sensitive);
     panel.append(&regex);
     popover.set_child(Some(&panel));
@@ -4193,7 +4203,7 @@ fn build_search_options() -> (
             popover.popup();
         }
     });
-    (button, kind, min_size, max_size, case_sensitive, regex)
+    (button, kind, min_size, max_size, after_date, before_date, case_sensitive, regex)
 }
 
 fn parse_search_size(value: &str) -> Option<u64> {
@@ -4215,16 +4225,31 @@ fn parse_search_size(value: &str) -> Option<u64> {
     amount.checked_mul(multiplier)
 }
 
+fn parse_search_date(value: &str) -> Option<i64> {
+    let mut parts = value.trim().split('-');
+    let year = parts.next()?.parse::<i32>().ok()?;
+    let month = parts.next()?.parse::<u32>().ok()?;
+    let day = parts.next()?.parse::<u32>().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(listing::days_from_civil(year, month, day).saturating_mul(86_400))
+}
+
 fn search_criteria(
     kind: &gtk::DropDown,
     min_size: &gtk::Entry,
     max_size: &gtk::Entry,
+    after_date: &gtk::Entry,
+    before_date: &gtk::Entry,
     case_sensitive: &gtk::CheckButton,
     regex: &gtk::CheckButton,
 ) -> loaf_core::search::Criteria {
     loaf_core::search::Criteria {
         min_size: parse_search_size(&min_size.text()),
         max_size: parse_search_size(&max_size.text()),
+        modified_after: parse_search_date(&after_date.text()),
+        modified_before: parse_search_date(&before_date.text()).map(|value| value + 86_399),
         kind: match kind.selected() {
             1 => "files".into(),
             2 => "folders".into(),
