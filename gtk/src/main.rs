@@ -3491,17 +3491,37 @@ fn escape_pango_text(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+fn decode_epub_entities(value: &str) -> String {
+    value.replace("&nbsp;", " ")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&hellip;", "…")
+        .replace("&ldquo;", "“")
+        .replace("&rdquo;", "”")
+        .replace("&lsquo;", "‘")
+        .replace("&rsquo;", "’")
+        .replace("&copy;", "©")
+        .replace("&reg;", "®")
+        .replace("&trade;", "™")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 fn epub_html_to_pango(html: &str) -> String {
     let mut out = String::with_capacity(html.len() + 64);
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
     while cursor < html.len() {
         let Some(relative) = html[cursor..].find('<') else {
-            out.push_str(&escape_pango_text(&html[cursor..]));
+            out.push_str(&escape_pango_text(&decode_epub_entities(&html[cursor..])));
             break;
         };
         let start = cursor + relative;
-        out.push_str(&escape_pango_text(&html[cursor..start]));
+        out.push_str(&escape_pango_text(&decode_epub_entities(&html[cursor..start])));
         let Some(end_rel) = html[start..].find('>') else {
             out.push_str(&escape_pango_text(&html[start..]));
             break;
@@ -3548,19 +3568,7 @@ fn epub_html_to_pango(html: &str) -> String {
         out.push_str(replacement);
         cursor = end;
     }
-    out.replace("&amp;nbsp;", " ")
-        .replace("&amp;mdash;", "—")
-        .replace("&amp;ndash;", "–")
-        .replace("&amp;hellip;", "…")
-        .replace("&amp;ldquo;", "“")
-        .replace("&amp;rdquo;", "”")
-        .replace("&amp;lsquo;", "‘")
-        .replace("&amp;rsquo;", "’")
-        .replace("&amp;copy;", "©")
-        .replace("&amp;reg;", "®")
-        .replace("&amp;trade;", "™")
-        .replace("&amp;#39;", "'")
-        .replace("&amp;quot;", "\"")
+    out
 }
 
 fn epub_html_attribute(tag: &str, name: &str) -> Option<String> {
@@ -11734,7 +11742,7 @@ mod tests {
             "<h1>Chapter &amp; One</h1><p>Hello <strong>reader</strong> &lt;safe&gt;.</p><pre>let x = 1;</pre><img src=\"cover.jpg\" alt=\"Cover art\"/>"
         );
         assert!(markup.contains("<span size=\"xx-large\" weight=\"bold\">Chapter &amp; One</span>"));
-        assert!(markup.contains("Hello <b>reader</b> &amp;lt;safe&amp;gt;."));
+        assert!(markup.contains("Hello <b>reader</b> &lt;safe&gt;."));
         assert!(markup.contains("<tt>let x = 1;</tt>"));
         assert!(markup.contains("[ Cover art ]"));
         assert!(!markup.contains("cover.jpg"));
