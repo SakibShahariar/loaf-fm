@@ -4273,7 +4273,7 @@ fn append_office_html_widgets(parent: &gtk::Box, html: &str, scale: f64) {
         let image = if source.starts_with("file://") {
             gtk::gio::File::for_uri(&source).path()
         } else if !source.is_empty() && !source.starts_with('/') {
-            PathBuf::from(source).canonicalize().ok()
+            PathBuf::from(source.as_str()).canonicalize().ok()
         } else {
             None
         };
