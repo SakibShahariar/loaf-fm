@@ -2936,7 +2936,8 @@ fn start_transfer_with_progress(
         let sources: Vec<PathBuf> = transfers.iter().map(|(source, _)| source.clone()).collect();
         let measured = loaf_core::fsops::measure_detailed(&sources, &worker_monitor);
         let total_bytes = measured.bytes;
-        let _ = sender.send(("measured", total_bytes, 0usize, 0usize, None::<String>));
+        let warning = measured.had_errors.then(|| "Some items could not be measured; progress may be approximate".to_string());
+        let _ = sender.send(("measured", total_bytes, 0usize, 0usize, warning));
         if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
             let _ = sender.send(("cancelled", total_bytes, 0, 0, None));
             return;
@@ -3035,6 +3036,7 @@ fn start_transfer_with_progress(
     let cancelled = monitor.cancelled.clone();
     let monitor_paused = monitor.paused.clone();
     let mut total_bytes = None::<u64>;
+    let mut measurement_warning = None::<String>;
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
         let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(total) = total_bytes {
@@ -3062,9 +3064,10 @@ fn start_transfer_with_progress(
             progress_detail.set_text("Paused");
         }
         match receiver.try_recv() {
-            Ok(("measured", bytes, _, _, _)) => {
+            Ok(("measured", bytes, _, _, warning)) => {
                 total_bytes = Some(bytes);
-                progress_detail.set_text("Transfer in progress…");
+                measurement_warning = warning;
+                progress_detail.set_text(measurement_warning.as_deref().unwrap_or("Transfer in progress…"));
                 if bytes == 0 {
                     progress_bar.pulse();
                     progress_bar.set_text(Some("Processing files…"));
@@ -3073,7 +3076,7 @@ fn start_transfer_with_progress(
             }
             Ok((outcome, _bytes, completed, failed, first_error)) => {
                 let was_cancelled = outcome == "cancelled";
-                on_complete(completed, failed, skipped, was_cancelled, first_error);
+                on_complete(completed, failed, skipped, was_cancelled, first_error.or(measurement_warning));
                 progress_window.close();
                 gtk::glib::ControlFlow::Break
             }
@@ -3151,7 +3154,8 @@ fn transfer_between_panes(
         let sources: Vec<PathBuf> = transfers.iter().map(|(source, _)| source.clone()).collect();
         let measured = loaf_core::fsops::measure_detailed(&sources, &worker_monitor);
         let total_bytes = measured.bytes;
-        let _ = sender.send(("measured", total_bytes, measured.count, 0usize, 0usize, skipped, None::<String>));
+        let warning = measured.had_errors.then(|| "Some items could not be measured; progress may be approximate".to_string());
+        let _ = sender.send(("measured", total_bytes, measured.count, 0usize, 0usize, skipped, warning));
         if loaf_core::fsops::Monitor::cancelled(&worker_monitor) {
             let _ = sender.send(("cancelled", total_bytes, measured.count, 0, 0, skipped, None));
             return;
@@ -3282,9 +3286,10 @@ fn transfer_between_panes(
             progress_detail.set_text("Paused");
         }
         match receiver.try_recv() {
-            Ok(("measured", bytes, _count, _, _, _, _)) => {
+            Ok(("measured", bytes, _count, _, _, _, warning)) => {
                 total_bytes = Some(bytes);
-                progress_detail.set_text("Transfer in progress…");
+                measurement_warning = warning;
+                progress_detail.set_text(measurement_warning.as_deref().unwrap_or("Transfer in progress…"));
                 if bytes == 0 {
                     progress_bar.set_pulse_step(0.08);
                     progress_bar.pulse();
@@ -3301,6 +3306,7 @@ fn transfer_between_panes(
                         populate_files(&source_list, &source_path, &source_nav, &source_location, &source_status);
                     }
                 }
+                let first_error = first_error.or(measurement_warning);
                 let verb = if is_move { "Moved" } else { "Copied" };
                 let summary = if outcome == "cancelled" {
                     format!("{verb} {completed} item(s) before cancellation; {failed} failed, {skipped} skipped")
