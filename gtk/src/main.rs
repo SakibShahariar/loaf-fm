@@ -6642,6 +6642,11 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                 if metadata.is_file() {
                     lines.push(format!("Size: {} bytes ({})", metadata.len(), format_size(metadata.len())));
                 }
+                let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+                lines.push(format!("Hidden: {}", if file_name.starts_with('.') { "Yes" } else { "No" }));
+                if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
+                    lines.push(format!("Extension: .{extension}"));
+                }
                 if let Ok(modified) = metadata.modified() {
                     if let Ok(duration) = modified.duration_since(std::time::UNIX_EPOCH) {
                         if let Ok(date) = gtk::glib::DateTime::from_unix_local(duration.as_secs() as i64) {
@@ -6664,6 +6669,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                 {
                     use std::os::unix::fs::MetadataExt;
                     lines.push(format!("Permissions: {:04o}", metadata.mode() & 0o7777));
+                    lines.push(format!("Executable: {}", if metadata.mode() & 0o111 != 0 { "Yes" } else { "No" }));
                     lines.push(format!("Owner ID: {}", metadata.uid()));
                     lines.push(format!("Group ID: {}", metadata.gid()));
                     lines.push(format!("Inode: {}", metadata.ino()));
