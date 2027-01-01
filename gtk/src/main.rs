@@ -4201,7 +4201,7 @@ fn parse_search_size(value: &str) -> Option<u64> {
     if value.is_empty() {
         return None;
     }
-    let split = value.find(|c: char| !c.is_ascii_digit())?;
+    let split = value.find(|c: char| !c.is_ascii_digit()).unwrap_or(value.len());
     let (number, suffix) = value.split_at(split);
     let amount = number.parse::<u64>().ok()?;
     let multiplier = match suffix.trim().to_ascii_lowercase().as_str() {
