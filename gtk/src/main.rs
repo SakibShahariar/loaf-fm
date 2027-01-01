@@ -3842,6 +3842,41 @@ fn populate_files(
     });
 }
 
+fn file_drag_source(
+    path: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+) -> gtk::DragSource {
+    let source = gtk::DragSource::new();
+    // COPY only: the receiving application owns the operation, so Loaf must
+    // never acknowledge MOVE and let an external target delete our source.
+    source.set_actions(gtk::gdk::DragAction::COPY);
+    let path = path.to_path_buf();
+    let nav = Rc::downgrade(nav);
+    source.connect_prepare(move |_, _, _| {
+        let mut paths: Vec<PathBuf> = if let Some(nav) = nav.upgrade() {
+            let state = nav.borrow();
+            if state.view.selected_paths().contains(&path) {
+                state.view.selected_paths().iter().cloned().collect()
+            } else {
+                vec![path.clone()]
+            }
+        } else {
+            vec![path.clone()]
+        };
+        paths.retain(|candidate| std::fs::symlink_metadata(candidate).is_ok());
+        paths.sort();
+        if paths.is_empty() {
+            return None;
+        }
+        let files: Vec<gtk::gio::File> = paths.iter()
+            .map(gtk::gio::File::for_path)
+            .collect();
+        let file_list = gtk::gdk::FileList::from_array(&files);
+        Some(gtk::gdk::ContentProvider::for_value(&file_list.to_value()))
+    });
+    source
+}
+
 fn folder_drop_target(
     target_dir: &Path,
     nav: &Rc<RefCell<Navigation>>,
@@ -3999,6 +4034,11 @@ fn render_files(
 
         row.set_activatable(true);
         row.set_child(Some(&line));
+        if !nav.borrow().trash_mode
+            && !nav.borrow().current.to_string_lossy().starts_with("archive://")
+        {
+            row.add_controller(file_drag_source(&path, nav));
+        }
 
         if is_dir && !nav.borrow().trash_mode
             && !nav.borrow().current.to_string_lossy().starts_with("archive://")
@@ -4422,6 +4462,11 @@ fn render_files(
                 card.append(&link_badge);
             }
             child.set_child(Some(&card));
+            if !nav.borrow().trash_mode
+                && !nav.borrow().current.to_string_lossy().starts_with("archive://")
+            {
+                child.add_controller(file_drag_source(&path, nav));
+            }
             if is_dir && !nav.borrow().trash_mode
                 && !nav.borrow().current.to_string_lossy().starts_with("archive://")
             {
