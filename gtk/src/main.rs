@@ -3799,7 +3799,11 @@ fn populate_trash(
                 .map(|value| value.to_string_lossy().to_string())
                 .unwrap_or_else(|| item.trashed.to_string_lossy().to_string()));
         if let Some(mut entry) = listing::entry_for(&item.trashed, &name, &hidden) {
-            entry.detail = item.original.to_string_lossy().to_string();
+            entry.detail = format!(
+                "Original location: {}\nDeleted: {}",
+                item.original.display(),
+                item.deleted
+            );
             entry.display_name = name;
             entries.push(entry);
         }
@@ -4529,7 +4533,13 @@ fn render_files(
 
         let row = gtk::ListBoxRow::new();
         row.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
-        row.set_tooltip_text(Some(if entry.detail.is_empty() { entry.name.as_str() } else { entry.path.as_str() }));
+        row.set_tooltip_text(Some(if nav.borrow().trash_mode {
+            entry.detail.as_str()
+        } else if entry.detail.is_empty() {
+            entry.name.as_str()
+        } else {
+            entry.path.as_str()
+        }));
         row.set_visible(visible_paths.contains(&path));
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_top(7);
@@ -4960,7 +4970,13 @@ fn render_files(
         if let Some(grid) = grid.as_ref() {
             let child = gtk::FlowBoxChild::new();
             child.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
-            child.set_tooltip_text(Some(if entry.detail.is_empty() { entry.name.as_str() } else { entry.path.as_str() }));
+            child.set_tooltip_text(Some(if nav.borrow().trash_mode {
+                entry.detail.as_str()
+            } else if entry.detail.is_empty() {
+                entry.name.as_str()
+            } else {
+                entry.path.as_str()
+            }));
             child.set_visible(visible_paths.contains(&path));
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
