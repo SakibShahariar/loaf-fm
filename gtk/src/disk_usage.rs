@@ -340,22 +340,27 @@ impl DiskUsageTree {
     }
 }
 
+fn parse_mount_table(contents: &str) -> Vec<(PathBuf, String)> {
+    contents.lines().filter_map(|line| {
+        let mut fields = line.split_whitespace();
+        let _device = fields.next()?;
+        let mount = PathBuf::from(loaf_core::trash::unescape_mount(fields.next()?));
+        let fs_type = fields.next()?.to_string();
+        Some((mount, fs_type))
+    }).collect()
+}
+
 fn mount_info(root: &Path) -> Option<(PathBuf, String)> {
-    fs::read_to_string("/proc/self/mounts").ok()?.lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let _device = fields.next()?;
-            let mount = PathBuf::from(loaf_core::trash::unescape_mount(fields.next()?));
-            let fs_type = fields.next()?.to_string();
-            (root.starts_with(&mount)).then_some((mount, fs_type))
-        })
+    let contents = fs::read_to_string("/proc/self/mounts").ok()?;
+    parse_mount_table(&contents).into_iter()
+        .filter(|(mount, _)| root.starts_with(mount))
         .max_by_key(|(mount, _)| mount.components().count())
 }
 
 fn nested_mounts(root: &Path) -> HashSet<PathBuf> {
-    fs::read_to_string("/proc/self/mounts").unwrap_or_default().lines()
-        .filter_map(|line| line.split_whitespace().nth(1))
-        .map(|mount| PathBuf::from(loaf_core::trash::unescape_mount(mount)))
+    let contents = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    parse_mount_table(&contents).into_iter()
+        .map(|(mount, _)| mount)
         .filter(|mount| mount != root && mount.starts_with(root))
         .collect()
 }
@@ -443,6 +448,25 @@ mod tests {
             fs::write(dir.join("payload"), vec![0u8; 4096]).unwrap();
         }
         assert!(DiskUsageTree::scan_cancellable(&tmp.0, &|| true).unwrap().is_none());
+    }
+
+    #[test]
+    fn mount_table_parser_unescapes_paths_and_matches_component_boundaries() {
+        let mounts = parse_mount_table(
+            "dev /tmp/root ext4 rw 0 0\nother /tmp/root/sub\\040disk xfs rw 0 0\nnear /tmp/rootish ext4 rw 0 0\n"
+        );
+        assert_eq!(mounts.len(), 3);
+        let root = Path::new("/tmp/root");
+        let nested: HashSet<_> = mounts.iter()
+            .map(|(mount, _)| mount.clone())
+            .filter(|mount| mount != root && mount.starts_with(root))
+            .collect();
+        assert!(nested.contains(Path::new("/tmp/root/sub disk")));
+        assert!(!nested.contains(Path::new("/tmp/rootish")));
+        assert_eq!(
+            mounts.iter().find(|(mount, _)| mount == Path::new("/tmp/root/sub disk")).unwrap().1,
+            "xfs"
+        );
     }
 
     #[test]
