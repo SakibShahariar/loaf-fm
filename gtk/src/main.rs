@@ -3127,7 +3127,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
                     text.set_cursor_visible(false);
                     text.set_monospace(true);
                     text.set_wrap_mode(gtk::WrapMode::WordChar);
-                    text.buffer().set_text(&contents);
+                    highlight_text_view(&text, &contents, preview_code_language(name));
                     let scroll = gtk::ScrolledWindow::builder()
                         .hexpand(true)
                         .vexpand(true)
@@ -3168,6 +3168,122 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     });
     preview.add_controller(preview_keys);
     preview.present();
+}
+
+fn code_highlight_spans(source: &str, language: &str) -> Vec<(usize, usize, &'static str)> {
+    let lang = language.to_ascii_lowercase();
+    let chars: Vec<char> = source.chars().collect();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    let hash_comments = matches!(lang.as_str(), "python" | "py" | "shell" | "bash" | "sh" | "yaml" | "toml" | "ini");
+    let keywords: &[&str] = match lang.as_str() {
+        "rust" | "rs" => &["as","async","await","break","const","continue","crate","dyn","else","enum","extern","false","fn","for","if","impl","in","let","loop","match","mod","move","mut","pub","ref","return","self","Self","static","struct","super","trait","true","type","unsafe","use","where","while"],
+        "python" | "py" => &["and","as","assert","async","await","break","class","continue","def","del","elif","else","except","False","finally","for","from","global","if","import","in","is","lambda","None","nonlocal","not","or","pass","raise","return","True","try","while","with","yield"],
+        "javascript" | "js" | "typescript" | "ts" => &["as","async","await","break","case","catch","class","const","continue","debugger","default","delete","do","else","export","extends","false","finally","for","from","function","if","import","in","instanceof","let","new","null","of","return","static","super","switch","this","throw","true","try","typeof","undefined","var","void","while","yield"],
+        "c" | "cpp" | "c++" => &["auto","bool","break","case","char","class","const","continue","default","do","double","else","enum","extern","false","float","for","if","int","long","namespace","new","nullptr","private","protected","public","return","short","signed","sizeof","static","struct","switch","template","this","throw","true","typedef","typename","union","unsigned","using","virtual","void","volatile","while"],
+        "json" => &["true","false","null"],
+        "shell" | "bash" | "sh" => &["case","do","done","elif","else","esac","fi","for","function","if","in","local","return","then","while"],
+        _ => &["if","else","for","while","return","true","false","null","class","function","const","let","var","import","from","as","new","try","catch"],
+    };
+    while i < chars.len() {
+        let start = i;
+        let ch = chars[i];
+        if hash_comments && ch == '#' {
+            while i < chars.len() && chars[i] != '\n' { i += 1; }
+            spans.push((start, i, "comment"));
+            continue;
+        }
+        if ch == '/' && chars.get(i + 1) == Some(&'/') {
+            i += 2;
+            while i < chars.len() && chars[i] != '\n' { i += 1; }
+            spans.push((start, i, "comment"));
+            continue;
+        }
+        if ch == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') { i += 1; }
+            i = (i + 2).min(chars.len());
+            spans.push((start, i, "comment"));
+            continue;
+        }
+        if matches!(ch, '"' | '\'' | '`') {
+            let quote = ch;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\\' {
+                    i = (i + 2).min(chars.len());
+                } else if chars[i] == quote {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            spans.push((start, i, "string"));
+            continue;
+        }
+        if ch.is_ascii_digit() {
+            i += 1;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '.' | '_' )) { i += 1; }
+            spans.push((start, i, "number"));
+            continue;
+        }
+        if ch.is_alphabetic() || ch == '_' {
+            i += 1;
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') { i += 1; }
+            let word: String = chars[start..i].iter().collect();
+            if keywords.contains(&word.as_str()) {
+                spans.push((start, i, "keyword"));
+            } else if word.chars().next().is_some_and(char::is_uppercase) {
+                spans.push((start, i, "type"));
+            }
+            continue;
+        }
+        i += 1;
+    }
+    spans
+}
+
+fn highlight_text_view(view: &gtk::TextView, source: &str, language: &str) {
+    let buffer = view.buffer();
+    buffer.set_text(source);
+    let tags = [
+        ("comment", "#6e7781"),
+        ("string", "#0a6b3b"),
+        ("number", "#0550ae"),
+        ("keyword", "#8250df"),
+        ("type", "#953800"),
+    ];
+    let mut created = std::collections::HashMap::new();
+    for (name, color) in tags {
+        let tag = gtk::TextTag::builder().name(name).foreground(color).build();
+        buffer.tag_table().add(&tag);
+        created.insert(name, tag);
+    }
+    for (start, end, kind) in code_highlight_spans(source, language) {
+        if let Some(tag) = created.get(kind) {
+            let begin = buffer.iter_at_offset(start as i32);
+            let finish = buffer.iter_at_offset(end as i32);
+            buffer.apply_tag(tag, &begin, &finish);
+        }
+    }
+}
+
+fn preview_code_language(name: &str) -> &'static str {
+    match listing::extension(name).as_str() {
+        "rs" => "rust",
+        "py" | "pyw" => "python",
+        "js" | "mjs" | "cjs" | "ts" | "jsx" | "tsx" => "javascript",
+        "c" | "h" => "c",
+        "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
+        "sh" | "bash" | "zsh" | "fish" => "shell",
+        "json" | "json5" | "jsonc" => "json",
+        "yaml" | "yml" | "toml" | "ini" | "conf" => "yaml",
+        "html" | "htm" | "xml" | "qml" | "xhtml" => "markup",
+        "css" | "scss" | "sass" | "less" => "css",
+        "sql" => "sql",
+        _ => "text",
+    }
 }
 
 fn markdown_pango_markup(html: &str) -> String {
@@ -3215,6 +3331,7 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 view.set_monospace(true);
                 view.set_wrap_mode(gtk::WrapMode::None);
                 view.buffer().set_text(text);
+                highlight_text_view(&view, text, lang);
                 view.set_left_margin(12);
                 view.set_right_margin(12);
                 view.set_top_margin(10);
