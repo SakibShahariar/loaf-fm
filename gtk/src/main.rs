@@ -4139,6 +4139,13 @@ fn append_office_document(body: &gtk::Box, pages: Vec<String>, truncated: bool) 
     }
 }
 
+fn safe_office_color(value: &serde_json::Value) -> Option<&str> {
+    let color = value.as_str()?;
+    let digits = color.strip_prefix('#')?;
+    (matches!(digits.len(), 6 | 8) && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then_some(color)
+}
+
 fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
     let grid = gtk::Grid::new();
     grid.set_row_spacing(1);
@@ -4151,7 +4158,25 @@ fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
                 if rendered >= 10000 { break; }
                 let column = cell["c"].as_u64().unwrap_or(0).min(999) as i32;
                 let value = cell["t"].as_str().unwrap_or("");
-                let label = gtk::Label::new(Some(value));
+                let label = gtk::Label::new(None);
+                let mut attributes = String::new();
+                if let Some(color) = safe_office_color(&cell["k"]) {
+                    attributes.push_str(&format!(" foreground=\"{color}\""));
+                }
+                if let Some(color) = safe_office_color(&cell["g"]) {
+                    attributes.push_str(&format!(" background=\"{color}\""));
+                }
+                if cell["b"].as_bool().unwrap_or(false) {
+                    attributes.push_str(" weight=\"bold\"");
+                }
+                if cell["i"].as_bool().unwrap_or(false) {
+                    attributes.push_str(" style=\"italic\"");
+                }
+                if attributes.is_empty() {
+                    label.set_text(value);
+                } else {
+                    label.set_markup(&format!("<span{attributes}>{}</span>", escape_pango_text(value)));
+                }
                 label.set_xalign(match cell["a"].as_str().unwrap_or("") {
                     "right" => 1.0,
                     "center" => 0.5,
@@ -4162,10 +4187,11 @@ fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
                 label.set_margin_end(6);
                 label.set_margin_top(3);
                 label.set_margin_bottom(3);
-                if cell["b"].as_bool().unwrap_or(false) { label.add_css_class("heading"); }
-                if cell["i"].as_bool().unwrap_or(false) { label.add_css_class("dim-label"); }
                 if let Some(formula) = cell["f"].as_str() {
                     label.set_tooltip_text(Some(formula));
+                }
+                if let Some(width) = sheet["widths"].get(column as usize).and_then(serde_json::Value::as_f64) {
+                    label.set_size_request(width.clamp(24.0, 600.0) as i32, -1);
                 }
                 let span = cell["w"].as_u64().unwrap_or(1).clamp(1, 100) as i32;
                 grid.attach(&label, column, row_index as i32, span, 1);
