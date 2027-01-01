@@ -3203,10 +3203,25 @@ fn render_archive_preview_directory(
             };
             format!("{name}    {size}")
         };
-        let button = gtk::Button::with_label(&label);
+        let button = gtk::Button::new();
         button.set_halign(gtk::Align::Fill);
         button.set_hexpand(true);
         button.add_css_class("flat");
+        button.set_tooltip_text(Some(&entry.path));
+        let row_content = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row_content.set_margin_start(8);
+        row_content.set_margin_end(8);
+        row_content.set_margin_top(3);
+        row_content.set_margin_bottom(3);
+        let icon = gtk::Image::from_icon_name(if entry.is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" });
+        icon.set_pixel_size(20);
+        let name_label = gtk::Label::new(Some(&label));
+        name_label.set_xalign(0.0);
+        name_label.set_hexpand(true);
+        name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        row_content.append(&icon);
+        row_content.append(&name_label);
+        button.set_child(Some(&row_content));
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&button));
         list.append(&row);
