@@ -7238,6 +7238,56 @@ fn show_properties_dialog(
     storage_page.append(&breakdown_status);
     let breakdown_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
     storage_page.append(&breakdown_box);
+    let sunburst = gtk::DrawingArea::new();
+    sunburst.set_content_width(520);
+    sunburst.set_content_height(280);
+    sunburst.set_hexpand(true);
+    sunburst.set_visible(false);
+    breakdown_box.append(&sunburst);
+    let sunburst_rows: Rc<RefCell<Vec<(String, u64)>>> = Rc::new(RefCell::new(Vec::new()));
+    let sunburst_selected: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
+    {
+        let rows = sunburst_rows.clone();
+        let selected = sunburst_selected.clone();
+        sunburst.set_draw_func(move |_, cr, width, height| {
+            let values = rows.borrow();
+            let total = values.iter().map(|v| v.1).sum::<u64>();
+            if total == 0 { return; }
+            let cx = width as f64 / 2.0; let cy = height as f64 / 2.0;
+            let outer = (width.min(height) as f64 * 0.43).max(30.0); let inner = outer * 0.48;
+            let colors = [(0.25,0.52,0.88),(0.28,0.68,0.56),(0.91,0.57,0.25),(0.65,0.48,0.83),(0.83,0.39,0.48),(0.42,0.67,0.79)];
+            let mut start = -std::f64::consts::FRAC_PI_2;
+            for (i, (_, bytes)) in values.iter().enumerate() {
+                if *bytes == 0 { continue; }
+                let end = start + std::f64::consts::TAU * (*bytes as f64 / total as f64);
+                let (r,g,b) = colors[i % colors.len()];
+                cr.new_path(); cr.arc(cx,cy,outer,start,end);
+                cr.line_to(cx+inner*end.cos(),cy+inner*end.sin()); cr.arc_negative(cx,cy,inner,end,start); cr.close_path();
+                cr.set_source_rgb(r,g,b); let _ = cr.fill_preserve(); cr.set_source_rgb(0.12,0.13,0.15); let _ = cr.stroke();
+                start = end;
+            }
+            cr.arc(cx,cy,inner*0.88,0.0,std::f64::consts::TAU); cr.set_source_rgb(0.14,0.15,0.17); let _ = cr.fill();
+            let label = selected.get().and_then(|i| values.get(i)).map(|v| format_size(v.1)).unwrap_or_else(|| format_size(total));
+            cr.set_source_rgb(0.95,0.95,0.95); cr.select_font_face("Sans",gtk::cairo::FontSlant::Normal,gtk::cairo::FontWeight::Bold); cr.set_font_size(14.0);
+            if let Ok(ext) = cr.text_extents(&label) { cr.move_to(cx-ext.width()/2.0,cy+ext.height()/2.0); let _ = cr.show_text(&label); }
+        });
+    }
+    {
+        let rows = sunburst_rows.clone(); let selected = sunburst_selected.clone(); let chart = sunburst.clone();
+        let status = breakdown_status.clone(); let click = gtk::GestureClick::new();
+        click.connect_pressed(move |_,_,x,y| {
+            let values = rows.borrow(); if values.is_empty() { return; }
+            let w=chart.width() as f64; let h=chart.height() as f64; let cx=w/2.0; let cy=h/2.0;
+            let outer=(w.min(h)*0.43).max(30.0); let inner=outer*0.48; let dx=x-cx; let dy=y-cy;
+            let radius=(dx*dx+dy*dy).sqrt(); if radius<inner || radius>outer { return; }
+            let total=values.iter().map(|v|v.1).sum::<u64>(); if total==0 { return; }
+            let mut angle=dy.atan2(dx)+std::f64::consts::FRAC_PI_2; if angle<0.0 {angle+=std::f64::consts::TAU;}
+            let target=angle/std::f64::consts::TAU*total as f64; let mut cursor=0.0;
+            for (i,(name,bytes)) in values.iter().enumerate() { cursor+=*bytes as f64; if target<=cursor {
+                selected.set(Some(i)); status.set_text(&format!("Selected: {name} - {}",format_size(*bytes))); chart.queue_draw(); break;
+            }}
+        }); sunburst.add_controller(click);
+    }
     {
         let path = path.to_path_buf();
         let output = breakdown_box.clone();
@@ -7260,6 +7310,10 @@ fn show_properties_dialog(
                     Ok(rows) => {
                         while let Some(child) = output.first_child() { output.remove(&child); }
                         let total = rows.iter().map(|row| row.2).sum::<u64>();
+                        *sunburst_rows.borrow_mut() = rows.iter().map(|row| (row.0.clone(), row.2)).collect();
+                        sunburst_selected.set(None);
+                        sunburst.set_visible(total > 0);
+                        sunburst.queue_draw();
                         let row_count = rows.len();
                         if rows.is_empty() {
                             status.set_text("No readable items were found in this folder.");
@@ -7306,7 +7360,7 @@ fn show_properties_dialog(
             });
         });
     }
-    let storage_note = gtk::Label::new(Some("Folder size separates logical bytes from allocated filesystem blocks. The allocation breakdown lists the largest top-level items; the interactive sunburst view remains a parity gap."));
+    let storage_note = gtk::Label::new(Some("Folder size separates logical bytes from allocated filesystem blocks. Select a sunburst segment to highlight its allocated size."));
     storage_note.set_xalign(0.0);
     storage_note.set_wrap(true);
     storage_note.add_css_class("dim-label");
