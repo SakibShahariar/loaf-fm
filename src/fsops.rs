@@ -1052,6 +1052,24 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_root_file_copy_removes_partial_destination() {
+        let d = tmpdir("cancel-root-file");
+        let src = d.join("source.bin");
+        let dst = d.join("destination.bin");
+        fs::write(&src, vec![3u8; 4 * 1024 * 1024]).unwrap();
+        let mon = CancelAfter {
+            limit: 1024 * 1024,
+            seen: AtomicU64::new(0),
+            flag: AtomicBool::new(false),
+        };
+        let error = copy_tree(&src, &dst, &mon).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(src.is_file(), "source file must remain untouched");
+        assert!(!dst.exists(), "partial root file must be removed");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn timestamp_failure_keeps_copy() {
         let d = tmpdir("timestamp");
         let src = d.join("src");
