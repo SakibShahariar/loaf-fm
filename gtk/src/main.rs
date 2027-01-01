@@ -3180,6 +3180,10 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::HeaderBar::new();
+    let title = gtk::Label::new(Some(name));
+    title.add_css_class("title");
+    title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    header.set_title_widget(Some(&title));
     let close = gtk::Button::from_icon_name("window-close-symbolic");
     close.set_tooltip_text(Some("Close preview"));
     {
