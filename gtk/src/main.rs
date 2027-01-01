@@ -257,6 +257,9 @@ fn build_ui(app: &adw::Application) {
     let new_folder_button = gtk::Button::with_label("New Folder");
     new_folder_button.set_tooltip_text(Some("Create a folder in the current location (Ctrl+Shift+N)"));
     toolbar.append(&new_folder_button);
+    let new_file_button = gtk::Button::with_label("New File");
+    new_file_button.set_tooltip_text(Some("Create an empty file in the current location"));
+    toolbar.append(&new_file_button);
     let batch_rename_button = gtk::Button::with_label("Batch Rename…");
     batch_rename_button.set_tooltip_text(Some("Rename multiple selected items with a pattern or find-and-replace"));
     toolbar.append(&batch_rename_button);
@@ -804,6 +807,18 @@ fn build_ui(app: &adw::Application) {
         new_folder_button.connect_clicked(move |_| {
             if let Some(parent) = parent.upgrade() {
                 show_create_folder_dialog(&parent, &nav, &list, &entry, &status_label);
+            }
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        let parent = window.downgrade();
+        new_file_button.connect_clicked(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                show_create_file_dialog(&parent, &nav, &list, &entry, &status_label);
             }
         });
     }
@@ -5743,6 +5758,98 @@ fn show_rename_dialog(
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                             if nav.borrow().current == directory {
                                 status.set_text("Rename stopped unexpectedly");
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
+                    }
+                });
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
+}
+
+fn show_create_file_dialog(
+    parent: &impl IsA<gtk::Window>,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let current = nav.borrow().current.clone();
+    if current.to_string_lossy().starts_with("archive://")
+        || current == Path::new("recent://")
+        || current == Path::new("starred://")
+        || current == Path::new("trash://")
+    {
+        status.set_text("Creating files is not available in this virtual view");
+        return;
+    }
+    let dialog = gtk::Dialog::with_buttons(
+        Some("Create File"),
+        Some(parent.upcast_ref()),
+        gtk::DialogFlags::MODAL,
+        &[("Cancel", gtk::ResponseType::Cancel), ("Create", gtk::ResponseType::Accept)],
+    );
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some("File name"));
+    entry.set_activates_default(true);
+    dialog.set_default_response(gtk::ResponseType::Accept);
+    dialog.content_area().append(&entry);
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let name = entry.text();
+            let name = name.trim();
+            if name.is_empty()
+                || name == "."
+                || name == ".."
+                || name.contains('/')
+                || name.contains('\\')
+                || name.contains('\0')
+            {
+                status.set_text("Enter a valid file name");
+            } else {
+                let directory = nav.borrow().current.clone();
+                let destination = directory.join(name);
+                let file_name = name.to_string();
+                let (sender, receiver) = std::sync::mpsc::channel();
+                status.set_text("Creating file…");
+                std::thread::spawn(move || {
+                    let result = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&destination)
+                        .map(|_| ());
+                    let _ = sender.send(result);
+                });
+                let nav = nav.clone();
+                let list = list.clone();
+                let location = location.clone();
+                let status = status.clone();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(())) => {
+                            if nav.borrow().current == directory {
+                                populate_files(&list, &directory, &nav, &location, &status);
+                                status.set_text(&format!("Created file “{file_name}”"));
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => {
+                            if nav.borrow().current == directory {
+                                status.set_text(&format!("Could not create file: {error}"));
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            if nav.borrow().current == directory {
+                                status.set_text("File creation stopped unexpectedly");
                             }
                             gtk::glib::ControlFlow::Break
                         }
