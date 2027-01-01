@@ -161,8 +161,8 @@ impl DiskUsageTree {
                     is_dir,
                     allocated,
                     logical,
-                    files: u64::from(is_file),
-                    directories: u64::from(is_dir),
+                    files: if is_file { 1 } else { 0 },
+                    directories: if is_dir { 1 } else { 0 },
                     children: Vec::new(),
                     has_error: false,
                 });
