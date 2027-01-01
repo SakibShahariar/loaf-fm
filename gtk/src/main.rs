@@ -7218,7 +7218,81 @@ fn show_properties_dialog(
     folder_size_result.set_xalign(0.0);
     folder_size_result.set_wrap(true);
     storage_page.append(&folder_size_result);
-    let storage_note = gtk::Label::new(Some("Calculate a folder's logical size or inspect the capacity of the filesystem containing this item. Per-folder allocated-space visualization is still pending."));
+    let breakdown_button = gtk::Button::with_label("Analyze Folder Allocation");
+    breakdown_button.set_visible(is_real_dir);
+    storage_page.append(&breakdown_button);
+    let breakdown_status = gtk::Label::new(None);
+    breakdown_status.set_xalign(0.0);
+    breakdown_status.set_wrap(true);
+    breakdown_status.set_visible(false);
+    storage_page.append(&breakdown_status);
+    let breakdown_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    storage_page.append(&breakdown_box);
+    {
+        let path = path.to_path_buf();
+        let output = breakdown_box.clone();
+        let status = breakdown_status.clone();
+        breakdown_button.connect_clicked(move |button| {
+            button.set_sensitive(false);
+            status.set_visible(true);
+            status.set_text("Analyzing allocated space…");
+            while let Some(child) = output.first_child() { output.remove(&child); }
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(calculate_directory_breakdown(&path));
+            });
+            let output = output.clone();
+            let status = status.clone();
+            let button = button.clone();
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+                match receiver.try_recv() {
+                    Ok(rows) => {
+                        while let Some(child) = output.first_child() { output.remove(&child); }
+                        let total = rows.iter().map(|row| row.2).sum::<u64>();
+                        if rows.is_empty() {
+                            status.set_text("No readable items were found in this folder.");
+                        } else {
+                            status.set_text("Top-level items by allocated space · hard links counted once");
+                            for (name, logical, allocated) in rows.into_iter().take(12) {
+                                let item = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                                let name_label = gtk::Label::new(Some(&name));
+                                name_label.set_xalign(0.0);
+                                name_label.set_hexpand(true);
+                                name_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                                let size_label = gtk::Label::new(Some(&format!(
+                                    "{} allocated · {} logical",
+                                    format_size(allocated), format_size(logical)
+                                )));
+                                size_label.add_css_class("dim-label");
+                                size_label.set_xalign(1.0);
+                                line.append(&name_label);
+                                line.append(&size_label);
+                                let bar = gtk::ProgressBar::new();
+                                bar.set_show_text(true);
+                                let fraction = if total > 0 { allocated as f64 / total as f64 } else { 0.0 };
+                                bar.set_fraction(fraction.clamp(0.0, 1.0));
+                                bar.set_text(Some(&format!("{:.1}%", fraction * 100.0)));
+                                item.append(&line);
+                                item.append(&bar);
+                                output.append(&item);
+                            }
+                        }
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        status.set_text("Folder allocation analysis failed.");
+                        button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                }
+            });
+        });
+    }
+    let storage_note = gtk::Label::new(Some("Folder size separates logical bytes from allocated filesystem blocks. The allocation breakdown lists the largest top-level items; the interactive sunburst view remains a parity gap."));
     storage_note.set_xalign(0.0);
     storage_note.set_wrap(true);
     storage_note.add_css_class("dim-label");
