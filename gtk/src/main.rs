@@ -167,6 +167,12 @@ fn build_ui(app: &adw::Application) {
     toolbar.set_margin_top(8);
     toolbar.set_margin_bottom(8);
     toolbar.append(&search);
+    let recursive_search_button = gtk::Button::with_label("Search Subfolders");
+    recursive_search_button.set_tooltip_text(Some("Search this folder and its subfolders"));
+    toolbar.append(&recursive_search_button);
+    let search_contents = gtk::CheckButton::with_label("Search Contents");
+    search_contents.set_tooltip_text(Some("Also search inside small text files"));
+    toolbar.append(&search_contents);
     toolbar.append(&show_hidden);
     toolbar.append(&show_backups);
     toolbar.append(&sort_by);
@@ -376,6 +382,32 @@ fn build_ui(app: &adw::Application) {
         let list = file_list.clone();
         let entry = location.clone();
         let status_label = status.clone();
+        let query_entry = search.clone();
+        let hidden = show_hidden.clone();
+        let contents = search_contents.clone();
+        recursive_search_button.connect_clicked(move |_| {
+            let query = query_entry.text().trim().to_string();
+            if query.is_empty() {
+                status_label.set_text("Enter a search term first");
+                return;
+            }
+            start_recursive_search(
+                &query,
+                hidden.is_active(),
+                contents.is_active(),
+                &nav,
+                &list,
+                &entry,
+                &status_label,
+            );
+        });
+    }
+
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
         let parent = window.downgrade();
         new_folder_button.connect_clicked(move |_| {
             if let Some(parent) = parent.upgrade() {
@@ -398,7 +430,7 @@ fn build_ui(app: &adw::Application) {
         file_list.connect_row_activated(move |_, row| {
             let Some(name) = row.tooltip_text() else { return };
             let current = nav.borrow().current.clone();
-            let target = current.join(name.as_str());
+            let target = if Path::new(name.as_str()).is_absolute() { PathBuf::from(name.as_str()) } else { current.join(name.as_str()) };
             if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
@@ -2485,7 +2517,7 @@ fn render_files(
 
         let row = gtk::ListBoxRow::new();
         row.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
-        row.set_tooltip_text(Some(&entry.name));
+        row.set_tooltip_text(Some(&entry.path));
         row.set_visible(visible_paths.contains(&path));
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_top(7);
@@ -2674,7 +2706,7 @@ fn render_files(
         if let Some(grid) = grid.as_ref() {
             let child = gtk::FlowBoxChild::new();
             child.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
-            child.set_tooltip_text(Some(&entry.name));
+            child.set_tooltip_text(Some(&entry.path));
             child.set_visible(visible_paths.contains(&path));
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -3686,6 +3718,78 @@ fn transfer_between_panes(
         }
     });
 }
+fn start_recursive_search(
+    query: &str,
+    show_hidden: bool,
+    contents: bool,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let root = nav.borrow().current.clone();
+    let request_id = NEXT_LOAD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let generation = nav.borrow().scan_generation.clone();
+    generation.store(request_id, std::sync::atomic::Ordering::Relaxed);
+    let query_text = query.to_string();
+    let (sender, receiver) = std::sync::mpsc::channel::<Option<Vec<listing::Entry>>>();
+    status.set_text("Searching subfolders…");
+    std::thread::spawn(move || {
+        let request = loaf_core::search::Query {
+            text: query_text,
+            root,
+            show_hidden,
+            contents,
+            max_results: 10_000,
+        };
+        loaf_core::search::run(
+            &request,
+            &|| generation.load(std::sync::atomic::Ordering::Relaxed) != request_id,
+            &mut |batch| {
+                let _ = sender.send(Some(batch));
+            },
+        );
+        let _ = sender.send(None);
+    });
+
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    let mut results: Vec<listing::Entry> = Vec::new();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+        loop {
+            match receiver.try_recv() {
+                Ok(Some(batch)) => {
+                    if nav.borrow().scan_generation.load(std::sync::atomic::Ordering::Relaxed) != request_id {
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                    results.extend(batch);
+                    results.sort_by(|a, b| {
+                        listing::natural_cmp(&a.name_lower, &b.name_lower)
+                            .then_with(|| a.path.cmp(&b.path))
+                    });
+                    render_files(&list, results.clone(), &nav, &location, &status);
+                    status.set_text(&format!("Searching… {} result(s)", results.len()));
+                }
+                Ok(None) => {
+                    if nav.borrow().scan_generation.load(std::sync::atomic::Ordering::Relaxed) == request_id {
+                        status.set_text(&format!("Search complete — {} result(s)", results.len()));
+                    }
+                    return gtk::glib::ControlFlow::Break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    return gtk::glib::ControlFlow::Continue;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    status.set_text("Search stopped unexpectedly");
+                    return gtk::glib::ControlFlow::Break;
+                }
+            }
+        }
+    });
+}
+
 fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
