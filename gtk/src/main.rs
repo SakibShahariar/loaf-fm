@@ -4139,6 +4139,51 @@ fn open_safe_external_link(uri: &str) -> bool {
     gtk::gio::AppInfo::launch_default_for_uri(uri, None::<&gtk::gio::AppLaunchContext>).is_ok()
 }
 
+fn safe_epub_color(value: &str) -> Option<String> {
+    let value = value.trim();
+    let digits = value.strip_prefix('#')?;
+    if (digits.len() == 3 || digits.len() == 6) && digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Some(format!("#{digits}"))
+    } else {
+        None
+    }
+}
+
+fn epub_span_open_markup(raw: &str) -> String {
+    let mut attributes = Vec::new();
+    if let Some(style) = epub_html_attribute(raw, "style") {
+        for declaration in style.split(';') {
+            let Some((key, value)) = declaration.split_once(':') else { continue };
+            match key.trim().to_ascii_lowercase().as_str() {
+                "color" => if let Some(color) = safe_epub_color(value) {
+                    attributes.push(format!("foreground=\"{color}\""));
+                },
+                "background-color" => if let Some(color) = safe_epub_color(value) {
+                    attributes.push(format!("background=\"{color}\""));
+                },
+                "font-weight" if matches!(value.trim().to_ascii_lowercase().as_str(), "bold" | "bolder" | "600" | "700" | "800" | "900") => {
+                    attributes.push("weight=\"bold\"".into());
+                }
+                "font-style" if matches!(value.trim().to_ascii_lowercase().as_str(), "italic" | "oblique") => {
+                    attributes.push("style=\"italic\"".into());
+                }
+                "text-decoration" if value.to_ascii_lowercase().contains("underline") => {
+                    attributes.push("underline=\"single\"".into());
+                }
+                "text-decoration" if value.to_ascii_lowercase().contains("line-through") => {
+                    attributes.push("strikethrough=\"true\"".into());
+                }
+                _ => {}
+            }
+        }
+    }
+    if attributes.is_empty() {
+        "<span>".into()
+    } else {
+        format!("<span {}>", attributes.join(" "))
+    }
+}
+
 fn epub_html_to_pango(html: &str) -> String {
     let mut out = String::with_capacity(html.len() + 64);
     let lower = html.to_ascii_lowercase();
@@ -4159,6 +4204,11 @@ fn epub_html_to_pango(html: &str) -> String {
         let raw = html[start + 1..end - 1].trim();
         let closing = raw.starts_with('/');
         let tag = raw.trim_start_matches('/').split(|ch: char| ch.is_whitespace() || ch == '/' ).next().unwrap_or("").to_ascii_lowercase();
+        if tag == "span" {
+            out.push_str(if closing { "</span>" } else { &epub_span_open_markup(raw) });
+            cursor = end;
+            continue;
+        }
         if tag == "a" {
             if closing {
                 out.push_str(if linked_anchor { "</a>" } else { "</u>" });
@@ -4194,6 +4244,12 @@ fn epub_html_to_pango(html: &str) -> String {
             ("i" | "em", true) => "</i>",
             ("u" | "ins", false) => "<u>",
             ("u" | "ins", true) => "</u>",
+            ("mark", false) => "<span background=\"#fff1a8\">",
+            ("mark", true) => "</span>",
+            ("small", false) => "<span size=\"smaller\">",
+            ("small", true) => "</span>",
+            ("big", false) => "<span size=\"larger\">",
+            ("big", true) => "</span>",
             ("s" | "del" | "strike", false) => "<s>",
             ("s" | "del" | "strike", true) => "</s>",
             ("code" | "kbd" | "samp", false) => "<tt>",
@@ -13269,6 +13325,18 @@ mod tests {
         for extension in ["pdf", "epub", "mp3", "rs", "unknown"] {
             assert!(!is_office_preview_extension(extension), "unexpected {extension}");
         }
+    }
+
+    #[test]
+    fn epub_inline_css_is_sanitized_into_supported_pango_styles() {
+        let markup = epub_html_to_pango("<span style=\"color:#123456;background-color:#abcdef;font-weight:bold;font-style:italic;text-decoration:underline\">styled</span>");
+        assert!(markup.contains("foreground=\"#123456\""));
+        assert!(markup.contains("background=\"#abcdef\""));
+        assert!(markup.contains("weight=\"bold\""));
+        assert!(markup.contains("style=\"italic\""));
+        assert!(markup.contains("underline=\"single\""));
+        let unsafe_color = epub_html_to_pango("<span style=\"color:url(javascript:bad)\">plain</span>");
+        assert!(!unsafe_color.contains("javascript:"));
     }
 
     #[test]
