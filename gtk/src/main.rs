@@ -46,6 +46,9 @@ struct Navigation {
     // Each pane owns its scan generation so a rapid navigation cancels only
     // that pane's obsolete directory read, never the other pane's scan.
     scan_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    // Keep the visible directory live, independently for each pane.
+    directory_monitor: Option<gtk::gio::FileMonitor>,
+    monitor_refresh_pending: Rc<Cell<bool>>,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -2331,6 +2334,48 @@ fn populate_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    // Replace the previous directory watch before starting this scan. The
+    // monitor is pane-local, so split panes can watch unrelated locations.
+    {
+        let mut state = nav.borrow_mut();
+        state.directory_monitor = None;
+        let pending = state.monitor_refresh_pending.clone();
+        let watched_directory = directory.to_path_buf();
+        let monitor_file = gtk::gio::File::for_path(&watched_directory);
+        if let Ok(monitor) = monitor_file.monitor_directory(
+            gtk::gio::FileMonitorFlags::WATCH_MOVES,
+            None::<&gtk::gio::Cancellable>,
+        ) {
+            let list = list.clone();
+            let nav = nav.clone();
+            let location = location.clone();
+            let status = status.clone();
+            monitor.connect_changed(move |_, _, _, _| {
+                // A single filesystem operation can emit several events
+                // (rename, move-in, move-out, metadata). Coalesce the burst.
+                if pending.replace(true) {
+                    return;
+                }
+                let pending_again = pending.clone();
+                let list = list.clone();
+                let nav = nav.clone();
+                let location = location.clone();
+                let status = status.clone();
+                let watched = watched_directory.clone();
+                gtk::glib::timeout_add_local(
+                    std::time::Duration::from_millis(220),
+                    move || {
+                        pending_again.set(false);
+                        if nav.borrow().current == watched {
+                            populate_files(&list, &watched, &nav, &location, &status);
+                        }
+                        gtk::glib::ControlFlow::Break
+                    },
+                );
+            });
+            state.directory_monitor = Some(monitor);
+        }
+    }
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
