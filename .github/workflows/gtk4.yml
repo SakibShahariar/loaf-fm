@@ -13,6 +13,9 @@ on:
       - "src/util.rs"
       - "src/xdg.rs"
       - "src/search.rs"
+      - "src/zipfile.rs"
+      - "src/archive_ops.rs"
+      - "src/archive.rs"
       - ".github/workflows/gtk4.yml"
   pull_request:
     paths:
