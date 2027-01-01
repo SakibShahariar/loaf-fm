@@ -3142,6 +3142,26 @@ fn preview_archive_member_with_password(
     });
 }
 
+fn archive_preview_children(
+    entries: &[loaf_core::archive::Entry],
+    directory: &str,
+) -> Vec<loaf_core::archive::Entry> {
+    let normalized = directory.trim_matches('/');
+    let prefix = if normalized.is_empty() { String::new() } else { format!("{normalized}/") };
+    let mut visible: Vec<_> = entries.iter().filter_map(|entry| {
+        let relative = entry.path.strip_prefix(&prefix)?;
+        if relative.is_empty() || relative.contains('/') { return None; }
+        Some(entry.clone())
+    }).collect();
+    visible.sort_by(|a, b| {
+        b.is_dir.cmp(&a.is_dir)
+            .then_with(|| a.path.rsplit('/').next().unwrap_or(&a.path).to_lowercase()
+                .cmp(&b.path.rsplit('/').next().unwrap_or(&b.path).to_lowercase()))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    visible
+}
+
 fn render_archive_preview_directory(
     list: &gtk::ListBox,
     entries: Rc<Vec<loaf_core::archive::Entry>>,
@@ -3158,14 +3178,7 @@ fn render_archive_preview_directory(
     let directory = current.borrow().clone();
     breadcrumb.set_text(if directory.is_empty() { "Archive root" } else { &directory });
     up.set_sensitive(!directory.is_empty());
-    let prefix = if directory.is_empty() { String::new() } else { format!("{directory}/") };
-    let mut visible = Vec::new();
-    for entry in entries.iter() {
-        let Some(relative) = entry.path.strip_prefix(&prefix) else { continue };
-        if relative.is_empty() || relative.contains('/') { continue; }
-        visible.push(entry.clone());
-    }
-    visible.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase())));
+    let visible = archive_preview_children(entries.as_ref(), &directory);
     for entry in visible.iter().cloned() {
         let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
         let label = if entry.is_dir {
@@ -13042,6 +13055,35 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_preview_children_filter_to_direct_members_and_sort_directories_first() {
+        use loaf_core::archive::Entry;
+        let entries = vec![
+            Entry { path: "root/zeta.txt".into(), is_dir: false, size: 1, modified: String::new() },
+            Entry { path: "root/nested/inside.txt".into(), is_dir: false, size: 1, modified: String::new() },
+            Entry { path: "root/Alpha".into(), is_dir: true, size: 0, modified: String::new() },
+            Entry { path: "root/beta.txt".into(), is_dir: false, size: 2, modified: String::new() },
+            Entry { path: "root/alpha.txt".into(), is_dir: false, size: 3, modified: String::new() },
+            Entry { path: "outside.txt".into(), is_dir: false, size: 4, modified: String::new() },
+        ];
+        let visible = archive_preview_children(&entries, "root");
+        let names: Vec<_> = visible.iter().map(|entry| entry.path.as_str()).collect();
+        assert_eq!(names, vec!["root/Alpha", "root/alpha.txt", "root/beta.txt", "root/zeta.txt"]);
+        assert!(visible[0].is_dir);
+        assert!(!visible.iter().any(|entry| entry.path.contains("inside.txt")));
+    }
+
+    #[test]
+    fn archive_preview_children_accept_root_and_normalize_slashes() {
+        use loaf_core::archive::Entry;
+        let entries = vec![
+            Entry { path: "folder/file.txt".into(), is_dir: false, size: 1, modified: String::new() },
+            Entry { path: "top.txt".into(), is_dir: false, size: 2, modified: String::new() },
+        ];
+        assert_eq!(archive_preview_children(&entries, "").len(), 1);
+        assert_eq!(archive_preview_children(&entries, "/folder/").len(), 1);
+    }
 
     #[test]
     fn pdf_page_cache_is_scoped_by_source_and_page() {
