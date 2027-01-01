@@ -287,6 +287,27 @@ fn build_ui(app: &adw::Application) {
     sidebar.set_selection_mode(gtk::SelectionMode::None);
     sidebar.set_width_request(190);
 
+    let sidebar_recent_button = gtk::Button::new();
+    {
+        let row = gtk::ListBoxRow::new();
+        let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        item.set_margin_top(7);
+        item.set_margin_bottom(7);
+        item.set_margin_start(10);
+        item.set_margin_end(10);
+        item.append(&gtk::Image::from_icon_name("document-open-recent-symbolic"));
+        let label = gtk::Label::new(Some("Recent"));
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        item.append(&label);
+        sidebar_recent_button.set_hexpand(true);
+        sidebar_recent_button.set_halign(gtk::Align::Fill);
+        sidebar_recent_button.set_child(Some(&item));
+        sidebar_recent_button.add_css_class("flat");
+        row.set_child(Some(&sidebar_recent_button));
+        sidebar.append(&row);
+    }
+
     // Use the same XDG user-directory and GTK bookmark sources as the Qt
     // frontend instead of assuming English folder names under $HOME.
     let mut places: Vec<(String, String, PathBuf)> = loaf_core::xdg::default_places()
@@ -471,6 +492,18 @@ fn build_ui(app: &adw::Application) {
     }
 
     let status = gtk::Label::new(None);
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        sidebar_recent_button.connect_clicked(move |_| {
+            let recent = PathBuf::from("recent://");
+            navigate(&nav, &recent, true);
+            entry.set_text("Recent");
+            populate_files(&list, &recent, &nav, &entry, &status_label);
+        });
+    }
     {
         let query = search.clone();
         let hidden = show_hidden.clone();
@@ -3053,6 +3086,9 @@ fn parse_archive_location(location: &Path) -> Option<(PathBuf, String)> {
 }
 
 fn parent_location(path: &Path) -> Option<PathBuf> {
+    if path == Path::new("recent://") {
+        return None;
+    }
     if let Some((archive, member)) = parse_archive_location(path) {
         if member.is_empty() {
             return None;
@@ -3124,6 +3160,54 @@ fn show_archive_browse_password_dialog(
         }
     });
     dialog.present();
+}
+
+fn populate_recent(
+    list: &gtk::ListBox,
+    nav: &Rc<RefCell<Navigation>>,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let mut entries = Vec::new();
+    for path in loaf_core::xdg::recent_files(500) {
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
+        let name = path.file_name().map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string_lossy().to_string());
+        let is_dir = metadata.is_dir();
+        let is_symlink = metadata.file_type().is_symlink();
+        let (icon, system_icon, category, thumbable) = listing::classify(&name, is_dir);
+        let modified = metadata.modified().ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+            .unwrap_or(0);
+        entries.push(listing::Entry {
+            name: name.clone(),
+            name_lower: name.to_lowercase(),
+            path: path.to_string_lossy().to_string(),
+            is_dir,
+            is_symlink,
+            is_hidden: name.starts_with('.'),
+            size: metadata.len(),
+            modified,
+            icon,
+            system_icon,
+            category,
+            thumbable,
+            detail: "Recent".into(),
+            display_name: name,
+        });
+    }
+    {
+        let mut state = nav.borrow_mut();
+        state.directory_monitor = None;
+        state.recursive_search_active = false;
+        state.trash_mode = false;
+        state.view.set_filter("");
+        state.view.set_entries(entries.clone());
+    }
+    render_files(list, entries.clone(), nav, location, status);
+    location.set_text("Recent");
+    status.set_text(&format!("{} recent item(s)", entries.len()));
 }
 
 fn populate_archive(
@@ -3372,6 +3456,10 @@ fn populate_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    if directory == Path::new("recent://") {
+        populate_recent(list, nav, location, status);
+        return;
+    }
     if let Some((archive_path, inner)) = parse_archive_location(directory) {
         populate_archive(list, directory, &archive_path, &inner, nav, location, status);
         return;
@@ -5537,8 +5625,8 @@ fn show_create_folder_dialog(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
-    if nav.borrow().current.to_string_lossy().starts_with("archive://") {
-        status.set_text("Creating folders inside archives is not supported yet");
+    if nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://") {
+        status.set_text("Creating folders is not available in virtual views");
         return;
     }
     let dialog = gtk::Dialog::with_buttons(
@@ -6422,7 +6510,7 @@ fn start_recursive_search(
         status.set_text("Enter a search term or choose a search filter");
         return;
     }
-    if root_override.is_none() && nav.borrow().current.to_string_lossy().starts_with("archive://") {
+    if root_override.is_none() && (nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://")) {
         status.set_text("Search inside archives is not supported yet");
         return;
     }
