@@ -3597,13 +3597,15 @@ fn attach_grid_actions(
     menu.set_margin_start(6);
     menu.set_margin_end(6);
     let properties_button = gtk::Button::with_label("Properties…");
+    let open_with_button = gtk::Button::with_label("Open With…");
+    open_with_button.set_visible(!nav.borrow().trash_mode && path.is_file());
     let rename_button = gtk::Button::with_label("Rename…");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &open_with_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -3652,6 +3654,25 @@ fn attach_grid_actions(
     properties_button.connect_clicked(move |_| {
         if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
             show_properties_dialog(&window, &properties_target);
+        }
+    });
+    let open_with_target = target.to_path_buf();
+    let open_with_nav = nav_weak.clone();
+    let open_with_window = window_weak.clone();
+    let open_with_status = status_ref.clone();
+    open_with_button.connect_clicked(move |_| {
+        if let Some(window) = open_with_window.as_ref().and_then(|weak| weak.upgrade()) {
+            let paths = if let Some(nav) = open_with_nav.upgrade() {
+                let state = nav.borrow();
+                if state.view.selected_paths().contains(&open_with_target) {
+                    state.view.selected_paths().iter().filter(|path| path.is_file()).cloned().collect::<Vec<_>>()
+                } else {
+                    vec![open_with_target.clone()]
+                }
+            } else {
+                vec![open_with_target.clone()]
+            };
+            show_open_with_dialog(&window, &paths, &open_with_status);
         }
     });
 
