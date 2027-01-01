@@ -5381,6 +5381,10 @@ fn start_recursive_search(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    if query.trim().is_empty() && !criteria.narrows() {
+        status.set_text("Enter a search term or choose a search filter");
+        return;
+    }
     let root = root_override.unwrap_or_else(|| nav.borrow().current.clone());
     // The recursive engine already applies the query, including content
     // matches whose filenames do not contain it. Do not apply the local
