@@ -40,6 +40,8 @@ jobs:
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
       - name: Test shared file model
         run: cargo test --manifest-path crates/loaf-core/Cargo.toml --test view_state
+      - name: Test safe archive extraction
+        run: cargo test --manifest-path crates/loaf-core/Cargo.toml --test archive_ops
       - name: Test filesystem transfer engine
         run: cargo test --manifest-path tests/fsops-harness/Cargo.toml
       - name: Build GTK frontend
