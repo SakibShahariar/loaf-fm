@@ -3076,7 +3076,7 @@ fn start_transfer_with_progress(
             }
             Ok((outcome, _bytes, completed, failed, first_error)) => {
                 let was_cancelled = outcome == "cancelled";
-                on_complete(completed, failed, skipped, was_cancelled, first_error.or(measurement_warning));
+                on_complete(completed, failed, skipped, was_cancelled, first_error.or(measurement_warning.clone()));
                 progress_window.close();
                 gtk::glib::ControlFlow::Break
             }
@@ -3259,6 +3259,7 @@ fn transfer_between_panes(
     let cancelled = monitor.cancelled.clone();
     let monitor_paused = monitor.paused.clone();
     let mut total_bytes = None::<u64>;
+    let mut measurement_warning = None::<String>;
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
         let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(total) = total_bytes {
