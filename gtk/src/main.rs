@@ -7,6 +7,12 @@ use loaf_core::view_state::{FileViewState, Presentation};
 use std::rc::Rc;
 
 #[derive(Clone)]
+struct FileClipboard {
+    paths: Vec<PathBuf>,
+    cut: bool,
+}
+
+#[derive(Clone)]
 struct SecondarySnapshot {
     current: PathBuf,
     back: Vec<PathBuf>,
@@ -150,6 +156,8 @@ fn build_ui(app: &adw::Application) {
         ..Default::default()
     }));
 
+    let file_clipboard: Rc<RefCell<Option<FileClipboard>>> = Rc::new(RefCell::new(None));
+
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Loaf")
@@ -229,6 +237,15 @@ fn build_ui(app: &adw::Application) {
     toolbar.append(&search);
     toolbar.append(&bookmark_current);
     toolbar.append(&star_current);
+    let copy_button = gtk::Button::with_label("Copy");
+    copy_button.set_tooltip_text(Some("Copy selected files (Ctrl+C)"));
+    let cut_button = gtk::Button::with_label("Cut");
+    cut_button.set_tooltip_text(Some("Cut selected files (Ctrl+X)"));
+    let paste_button = gtk::Button::with_label("Paste");
+    paste_button.set_tooltip_text(Some("Paste copied or cut files here (Ctrl+V)"));
+    toolbar.append(&copy_button);
+    toolbar.append(&cut_button);
+    toolbar.append(&paste_button);
     let recursive_search_button = gtk::Button::with_label("Search Subfolders");
     recursive_search_button.set_tooltip_text(Some("Search this folder and its subfolders"));
     toolbar.append(&recursive_search_button);
@@ -1001,6 +1018,15 @@ fn build_ui(app: &adw::Application) {
     secondary_toolbar.append(&secondary_copy_other);
     secondary_toolbar.append(&secondary_move_other);
     secondary_toolbar.append(&secondary_new_folder);
+    let secondary_copy = gtk::Button::with_label("Copy");
+    let secondary_cut = gtk::Button::with_label("Cut");
+    let secondary_paste = gtk::Button::with_label("Paste");
+    secondary_copy.set_tooltip_text(Some("Copy selected second-pane items (Ctrl+C)"));
+    secondary_cut.set_tooltip_text(Some("Cut selected second-pane items (Ctrl+X)"));
+    secondary_paste.set_tooltip_text(Some("Paste into the second pane (Ctrl+V)"));
+    secondary_toolbar.append(&secondary_copy);
+    secondary_toolbar.append(&secondary_cut);
+    secondary_toolbar.append(&secondary_paste);
     secondary_toolbar.append(&secondary_batch_rename);
     secondary_toolbar.append(&secondary_match);
     secondary_toolbar.append(&secondary_swap);
@@ -1649,6 +1675,9 @@ fn build_ui(app: &adw::Application) {
         let seed = tab_seed.clone();
         let parent_window = window.downgrade();
         let create_folder = secondary_new_folder.clone();
+        let copy_clipboard = secondary_copy.clone();
+        let cut_clipboard = secondary_cut.clone();
+        let paste_clipboard = secondary_paste.clone();
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
@@ -1709,6 +1738,23 @@ fn build_ui(app: &adw::Application) {
             let editing_text = parent_window.upgrade()
                 .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
                 .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>());
+            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && !editing_text {
+                match key {
+                    gtk::gdk::Key::c | gtk::gdk::Key::C => {
+                        copy_clipboard.emit_clicked();
+                        return gtk::glib::Propagation::Stop;
+                    }
+                    gtk::gdk::Key::x | gtk::gdk::Key::X => {
+                        cut_clipboard.emit_clicked();
+                        return gtk::glib::Propagation::Stop;
+                    }
+                    gtk::gdk::Key::v | gtk::gdk::Key::V => {
+                        paste_clipboard.emit_clicked();
+                        return gtk::glib::Propagation::Stop;
+                    }
+                    _ => {}
+                }
+            }
             if key == gtk::gdk::Key::F2 && !editing_text {
                 let selected = nav.borrow().view.selected_paths().clone();
                 if selected.len() == 1 {
@@ -2342,6 +2388,9 @@ fn build_ui(app: &adw::Application) {
         let split_toggle_shortcut = split_toggle.clone();
         let copy_other_shortcut = copy_other_pane.clone();
         let move_other_shortcut = move_other_pane.clone();
+        let copy_clipboard = copy_button.clone();
+        let cut_clipboard = cut_button.clone();
+        let paste_clipboard = paste_button.clone();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             let control = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             if control && key == gtk::gdk::Key::w {
@@ -2419,6 +2468,30 @@ fn build_ui(app: &adw::Application) {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
                 gtk::glib::Propagation::Stop
             } else if control
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+                && matches!(key, gtk::gdk::Key::c | gtk::gdk::Key::C)
+            {
+                copy_clipboard.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+                && matches!(key, gtk::gdk::Key::x | gtk::gdk::Key::X)
+            {
+                cut_clipboard.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+                && matches!(key, gtk::gdk::Key::v | gtk::gdk::Key::V)
+            {
+                paste_clipboard.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control
                 && key == gtk::gdk::Key::a
                 && !parent_window.upgrade()
                     .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
@@ -2487,6 +2560,75 @@ fn build_ui(app: &adw::Application) {
         });
     }
     window.add_controller(keys);
+
+    {
+        let nav = navigation.clone();
+        let clipboard = file_clipboard.clone();
+        let status_label = status.clone();
+        copy_button.connect_clicked(move |_| {
+            copy_selection_to_clipboard(&nav, &clipboard, false, &status_label);
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let clipboard = file_clipboard.clone();
+        let status_label = status.clone();
+        cut_button.connect_clicked(move |_| {
+            copy_selection_to_clipboard(&nav, &clipboard, true, &status_label);
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let secondary = secondary_nav.clone();
+        let list = file_list.clone();
+        let secondary_list = secondary_list.clone();
+        let entry = location.clone();
+        let secondary_entry = secondary_location.clone();
+        let status_label = status.clone();
+        let secondary_status_label = secondary_status.clone();
+        let clipboard = file_clipboard.clone();
+        let parent = window.downgrade();
+        paste_button.connect_clicked(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                paste_clipboard_into(&parent, &clipboard, &nav, &list, &entry, &status_label,
+                    &secondary, &secondary_list, &secondary_entry, &secondary_status_label, false);
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let clipboard = file_clipboard.clone();
+        let status_label = secondary_status.clone();
+        secondary_copy.connect_clicked(move |_| {
+            copy_selection_to_clipboard(&nav, &clipboard, false, &status_label);
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let clipboard = file_clipboard.clone();
+        let status_label = secondary_status.clone();
+        secondary_cut.connect_clicked(move |_| {
+            copy_selection_to_clipboard(&nav, &clipboard, true, &status_label);
+        });
+    }
+    {
+        let nav = navigation.clone();
+        let secondary = secondary_nav.clone();
+        let list = file_list.clone();
+        let secondary_list = secondary_list.clone();
+        let entry = location.clone();
+        let secondary_entry = secondary_location.clone();
+        let status_label = status.clone();
+        let secondary_status_label = secondary_status.clone();
+        let clipboard = file_clipboard.clone();
+        let parent = window.downgrade();
+        secondary_paste.connect_clicked(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                paste_clipboard_into(&parent, &clipboard, &secondary, &secondary_list, &secondary_entry,
+                    &secondary_status_label, &nav, &list, &entry, &status_label, true);
+            }
+        });
+    }
 
     refresh_view();
     window.present();
