@@ -278,6 +278,12 @@ fn build_ui(app: &adw::Application) {
     toolbar.append(&sort_by);
     toolbar.append(&folder_order);
     toolbar.append(&sort_direction);
+    let zoom_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.5, 8.0, 0.5);
+    zoom_scale.set_width_request(126);
+    zoom_scale.set_digits(1);
+    zoom_scale.set_value(1.0);
+    zoom_scale.set_tooltip_text(Some("Icon and grid zoom (50%–800%)"));
+    toolbar.append(&zoom_scale);
     toolbar.append(&grid_view_button);
     toolbar.append(&list_view_button);
     let preview_button = gtk::Button::with_label("Preview");
@@ -2658,6 +2664,29 @@ fn build_ui(app: &adw::Application) {
     }
     window.add_controller(keys);
 
+    zoom_scale.connect_value_changed({
+        let primary_nav = navigation.clone();
+        let secondary_nav = secondary_nav.clone();
+        let primary_list = file_list.clone();
+        let secondary_list = secondary_list.clone();
+        let primary_location = location.clone();
+        let secondary_location = secondary_location.clone();
+        let primary_status = status.clone();
+        let secondary_status = secondary_status.clone();
+        move |scale| {
+            let zoom = scale.value();
+            set_navigation_zoom(&primary_nav, zoom);
+            set_navigation_zoom(&secondary_nav, zoom);
+            let primary_path = primary_nav.borrow().current.clone();
+            let primary_entries = primary_nav.borrow().view.entries().to_vec();
+            render_files(&primary_list, primary_entries, &primary_nav, &primary_location, &primary_status);
+            let secondary_path = secondary_nav.borrow().current.clone();
+            let secondary_entries = secondary_nav.borrow().view.entries().to_vec();
+            render_files(&secondary_list, secondary_entries, &secondary_nav, &secondary_location, &secondary_status);
+            let _ = (primary_path, secondary_path);
+        }
+    });
+
     configure_template_menu(&new_template_button, &window, &navigation, &file_list, &location, &status);
     configure_template_menu(&secondary_new_template, &window, &secondary_nav, &secondary_list, &secondary_location, &secondary_status);
     configure_scripts_menu(&scripts_button, &navigation, &status);
@@ -4254,6 +4283,7 @@ fn render_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    let zoom = nav.borrow().view.zoom();
     nav.borrow_mut().view.set_entries(items.clone());
     let grid = nav.borrow().grid.clone();
     if let Some(grid) = grid.as_ref() {
@@ -4289,7 +4319,7 @@ fn render_files(
         line.set_margin_end(12);
 
         let image = gtk::Image::from_icon_name(entry.system_icon);
-        image.set_pixel_size(24);
+        image.set_pixel_size((24.0 * zoom).round() as i32);
         let label = gtk::Label::new(Some(&name));
         label.set_xalign(0.0);
         label.set_hexpand(true);
@@ -4714,7 +4744,7 @@ fn render_files(
             child.set_visible(visible_paths.contains(&path));
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            card.set_size_request(132, 124);
+            card.set_size_request((132.0 * zoom).round() as i32, (124.0 * zoom).round() as i32);
             card.set_halign(gtk::Align::Fill);
             card.set_valign(gtk::Align::Fill);
             card.set_margin_top(10);
@@ -4732,7 +4762,7 @@ fn render_files(
                 && is_previewable_image(&entry.name);
             let icon_widget: gtk::Widget = if supports_preview {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
-                picture.set_size_request(76, 68);
+                picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
                 picture.set_can_shrink(true);
                 picture.set_keep_aspect_ratio(true);
                 picture.set_halign(gtk::Align::Center);
@@ -4742,7 +4772,7 @@ fn render_files(
                 picture.upcast()
             } else {
                 let icon = gtk::Image::from_icon_name(entry.system_icon);
-                icon.set_pixel_size(56);
+                icon.set_pixel_size((56.0 * zoom).round() as i32);
                 icon.set_halign(gtk::Align::Center);
                 icon.set_valign(gtk::Align::Center);
                 icon.set_vexpand(true);
