@@ -6736,7 +6736,12 @@ fn show_properties_dialog(
     let hero_heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
     hero_heading.set_valign(gtk::Align::Center);
     hero_heading.append(&heading);
-    let icon_note = gtk::Label::new(Some(if custom_icon_value.is_some() { "Custom icon" } else { "System icon" }));
+    let icon_note_text = match custom_icon_value.as_deref() {
+        Some(value) if value.starts_with("theme:") => "Theme icon",
+        Some(_) => "Custom image icon",
+        None => "System icon",
+    };
+    let icon_note = gtk::Label::new(Some(icon_note_text));
     icon_note.add_css_class("dim-label");
     icon_note.set_xalign(0.0);
     hero_heading.append(&icon_note);
@@ -7048,7 +7053,9 @@ fn show_properties_dialog(
         let list = list.clone();
         let location = location.clone();
         let status = status.clone();
+        let properties_dialog = dialog.clone();
         show_in_folder_button.connect_clicked(move |_| {
+            properties_dialog.close();
             if let Some(parent) = path.parent() {
                 let parent = parent.to_path_buf();
                 navigate(&nav, &parent, true);
