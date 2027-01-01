@@ -9581,7 +9581,7 @@ mod checksum_verification_tests {
         let media = &groups.iter().find(|(name, _)| name == "Audio & Video").unwrap().1;
         assert!(media.iter().any(|(label, value)| label == "Duration" && value == "12.5 s"));
         assert!(media.iter().any(|(label, value)| label == "Artist" && value == "Test Artist"));
-        assert!(media.iter().any(|(label, value)| label == "Codec" && value == "h264"));
+        assert!(media.iter().any(|(label, value)| label == "Video Codec" && value == "h264"));
     }
 
     #[test]
