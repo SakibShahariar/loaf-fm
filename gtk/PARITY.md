@@ -26,7 +26,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 | `src/trash.rs` | Partial | Trash view, single- and multi-select restore with per-item failure reporting, multi-select permanent deletion with confirmation, and empty-trash confirmation exist; match trash metadata, volume trash, empty-trash safeguards, and edge cases. |
 | `src/archive.rs`, `src/zip*.rs`, `src/opened.rs` | Partial | Shared archive engine, virtual archive browsing, member opening, staged/cancellable extraction, password prompts, and basic ZIP/7z/tar creation exist; add archive editing/member operations, updates, password persistence and password-protected member editing, open-archive recovery, and full conflict workflows. |
 | Create/template operations | Partial | Empty-file and folder creation, XDG New from Template menus, Nautilus-compatible Scripts menus in both panes, asynchronous sibling duplication, and symbolic-link creation are available; hard links and all Qt validations remain. |
-| Properties in `qml/PropertiesDialog.qml`, `src/info.rs` | Partial | Asynchronous metadata, recursive folder size, MD5/SHA-256 checksums, and symlink-safe recursive Unix permission editing exist; implement all tabs, hash comparison/verification, default app, extra metadata, disk usage, and custom icon editing. |
+| Properties in `qml/PropertiesDialog.qml`, `src/info.rs` | Partial | Asynchronous metadata, recursive folder size, MD5/SHA-256 checksums with pasted-hash verification, and symlink-safe recursive Unix permission editing exist; implement all tabs, default app, extra metadata, disk usage, and custom icon editing. |
 
 ## Preview, editors, and document handling
 
