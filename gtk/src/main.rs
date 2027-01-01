@@ -3952,11 +3952,16 @@ fn render_files(
         menu.append(&star_button);
         let rename_button = gtk::Button::with_label("Rename…");
     let create_link_button = gtk::Button::with_label("Create Symbolic Link");
+    let duplicate_button = gtk::Button::with_label("Duplicate");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
         let create_link_button = gtk::Button::with_label("Create Symbolic Link");
+    let duplicate_button = gtk::Button::with_label("Duplicate");
         create_link_button.add_css_class("flat");
         menu.append(&create_link_button);
+        let duplicate_button = gtk::Button::with_label("Duplicate");
+        duplicate_button.add_css_class("flat");
+        menu.append(&duplicate_button);
         let copy_button = gtk::Button::with_label("Copy to…");
         copy_button.add_css_class("flat");
         menu.append(&copy_button);
@@ -3974,7 +3979,7 @@ fn render_files(
         menu.append(&delete_forever_button);
         let in_trash = nav.borrow().trash_mode;
         let in_archive = nav.borrow().current.to_string_lossy().starts_with("archive://");
-        for button in [&rename_button, &create_link_button, &copy_button, &move_button, &trash_button] {
+        for button in [&rename_button, &create_link_button, &duplicate_button, &copy_button, &move_button, &trash_button] {
             button.set_visible(!in_trash && !in_archive);
         }
         restore_button.set_visible(in_trash);
@@ -4133,6 +4138,17 @@ fn render_files(
     create_link_button.connect_clicked(move |_| {
         if let (Some(nav), Some(list)) = (link_nav.upgrade(), link_list.upgrade()) {
             create_symbolic_link(&link_target, &nav, &list, &link_location, &link_status);
+        }
+    });
+
+    let duplicate_target = target.clone();
+    let duplicate_nav = nav_weak.clone();
+    let duplicate_list = list_weak.clone();
+    let duplicate_location = location_ref.clone();
+    let duplicate_status = status_ref.clone();
+    duplicate_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (duplicate_nav.upgrade(), duplicate_list.upgrade()) {
+            duplicate_item(&duplicate_target, &nav, &list, &duplicate_location, &duplicate_status);
         }
     });
 
@@ -4449,18 +4465,19 @@ fn attach_grid_actions(
     star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let rename_button = gtk::Button::with_label("Rename…");
     let create_link_button = gtk::Button::with_label("Create Symbolic Link");
+    let duplicate_button = gtk::Button::with_label("Duplicate");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &create_link_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &create_link_button, &duplicate_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
     let in_trash = nav.borrow().trash_mode;
     let in_archive = nav.borrow().current.to_string_lossy().starts_with("archive://");
-    for button in [&rename_button, &create_link_button, &copy_button, &move_button, &trash_button] {
+    for button in [&rename_button, &create_link_button, &duplicate_button, &copy_button, &move_button, &trash_button] {
         button.set_visible(!in_trash && !in_archive);
     }
     restore_button.set_visible(in_trash);
@@ -4643,6 +4660,17 @@ fn attach_grid_actions(
     create_link_button.connect_clicked(move |_| {
         if let (Some(nav), Some(list)) = (link_nav.upgrade(), link_list.upgrade()) {
             create_symbolic_link(&link_target, &nav, &list, &link_location, &link_status);
+        }
+    });
+
+    let duplicate_target = target.clone();
+    let duplicate_nav = nav_weak.clone();
+    let duplicate_list = list_weak.clone();
+    let duplicate_location = location_ref.clone();
+    let duplicate_status = status_ref.clone();
+    duplicate_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (duplicate_nav.upgrade(), duplicate_list.upgrade()) {
+            duplicate_item(&duplicate_target, &nav, &list, &duplicate_location, &duplicate_status);
         }
     });
 
@@ -5937,6 +5965,70 @@ fn show_rename_dialog(
         dialog.close();
     });
     dialog.present();
+}
+
+fn duplicate_item(
+    source: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let current = nav.borrow().current.clone();
+    if nav.borrow().trash_mode || current.to_string_lossy().starts_with("archive://")
+        || current == Path::new("recent://") || current == Path::new("starred://")
+    {
+        status.set_text("Duplicating items is not available in this view");
+        return;
+    }
+    let Some(parent) = source.parent() else {
+        status.set_text("Could not determine the item's parent folder");
+        return;
+    };
+    let Some(name) = source.file_name() else {
+        status.set_text("Could not determine the item's name");
+        return;
+    };
+    let destination = loaf_core::fsops::unique_name(
+        parent,
+        &name.to_string_lossy(),
+    );
+    let source = source.to_path_buf();
+    let shown_name = destination.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    status.set_text("Duplicating item…");
+    std::thread::spawn(move || {
+        let result = loaf_core::fsops::copy_tree(&source, &destination, &loaf_core::fsops::Silent);
+        let _ = sender.send(result);
+    });
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+        match receiver.try_recv() {
+            Ok(Ok(())) => {
+                if nav.borrow().current == current {
+                    populate_files(&list, &current, &nav, &location, &status);
+                    status.set_text(&format!("Duplicated as “{shown_name}”"));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                if nav.borrow().current == current {
+                    status.set_text(&format!("Could not duplicate item: {error}"));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                if nav.borrow().current == current {
+                    status.set_text("Duplication stopped unexpectedly");
+                }
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn create_symbolic_link(
