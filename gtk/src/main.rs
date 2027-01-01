@@ -4084,6 +4084,62 @@ fn calculate_file_checksums(path: &Path) -> std::io::Result<(String, String)> {
     Ok((format!("{:x}", md5.finalize()), format!("{:x}", sha256.finalize())))
 }
 
+#[cfg(unix)]
+fn apply_permissions(path: &Path, mode: u32, recursive: bool) -> Result<(usize, usize), String> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let root_meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    if root_meta.file_type().is_symlink() {
+        return Err("Changing permissions on a symbolic link is not supported".into());
+    }
+    let mut paths = Vec::new();
+    let mut stack = vec![path.to_path_buf()];
+    let mut errors = Vec::new();
+    while let Some(current) = stack.pop() {
+        let metadata = match std::fs::symlink_metadata(&current) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                errors.push(format!("{}: {error}", current.display()));
+                continue;
+            }
+        };
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if recursive && metadata.is_dir() {
+            match std::fs::read_dir(&current) {
+                Ok(entries) => {
+                    for entry in entries {
+                        match entry {
+                            Ok(entry) => stack.push(entry.path()),
+                            Err(error) => errors.push(error.to_string()),
+                        }
+                    }
+                }
+                Err(error) => errors.push(format!("{}: {error}", current.display())),
+            }
+        }
+        paths.push((current, metadata.mode()));
+    }
+    let mut changed = 0usize;
+    for (current, old_mode) in paths.iter().rev() {
+        let new_mode = (old_mode & !0o777) | (mode & 0o777);
+        if let Err(error) = std::fs::set_permissions(current, std::fs::Permissions::from_mode(new_mode)) {
+            errors.push(format!("{}: {error}", current.display()));
+        } else {
+            changed += 1;
+        }
+    }
+    if errors.is_empty() {
+        Ok((changed, 0))
+    } else {
+        Err(format!(
+            "Changed permissions on {changed} item(s); {} item(s) failed: {}",
+            errors.len(),
+            errors.into_iter().take(3).collect::<Vec<_>>().join("; ")
+        ))
+    }
+}
+
 fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let dialog = gtk::Dialog::builder()
         .transient_for(parent)
@@ -4123,6 +4179,90 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     content.append(&folder_size_button);
     content.append(&checksum_button);
     content.append(&extra_details);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let current_mode = metadata.as_ref().map(|value| value.mode() & 0o777).unwrap_or(0o644);
+        let permission_grid = gtk::Grid::new();
+        permission_grid.set_column_spacing(14);
+        permission_grid.set_row_spacing(6);
+        permission_grid.attach(&gtk::Label::new(Some("Permissions")), 0, 0, 1, 1);
+        for (column, title) in ["Read", "Write", "Execute"].iter().enumerate() {
+            let label = gtk::Label::new(Some(title));
+            label.add_css_class("dim-label");
+            permission_grid.attach(&label, column as i32 + 1, 0, 1, 1);
+        }
+        let permission_rows = [
+            ("Owner", [0o400, 0o200, 0o100]),
+            ("Group", [0o040, 0o020, 0o010]),
+            ("Others", [0o004, 0o002, 0o001]),
+        ];
+        let mut permission_checks = Vec::new();
+        for (row, (title, bits)) in permission_rows.iter().enumerate() {
+            permission_grid.attach(&gtk::Label::new(Some(title)), 0, row as i32 + 1, 1, 1);
+            for (column, bit) in bits.iter().enumerate() {
+                let check = gtk::CheckButton::new();
+                check.set_active(current_mode & bit != 0);
+                permission_grid.attach(&check, column as i32 + 1, row as i32 + 1, 1, 1);
+                permission_checks.push(check);
+            }
+        }
+        let recursive_permissions = gtk::CheckButton::with_label("Apply to everything inside");
+        recursive_permissions.set_visible(metadata.as_ref().is_some_and(|value| value.is_dir()));
+        let apply_permissions_button = gtk::Button::with_label("Apply Permissions");
+        let permission_status = gtk::Label::new(None);
+        permission_status.set_xalign(0.0);
+        permission_status.set_wrap(true);
+        content.append(&permission_grid);
+        content.append(&recursive_permissions);
+        content.append(&apply_permissions_button);
+        content.append(&permission_status);
+        {
+            let path = path.to_path_buf();
+            let checks = permission_checks.clone();
+            let recursive = recursive_permissions.clone();
+            let output = permission_status.clone();
+            apply_permissions_button.connect_clicked(move |button| {
+                let bits = [0o400, 0o200, 0o100, 0o040, 0o020, 0o010, 0o004, 0o002, 0o001];
+                let mut mode = 0u32;
+                for (check, bit) in checks.iter().zip(bits) {
+                    if check.is_active() {
+                        mode |= bit;
+                    }
+                }
+                button.set_sensitive(false);
+                output.set_text("Applying permissions…");
+                let (sender, receiver) = std::sync::mpsc::channel();
+                let path = path.clone();
+                let recursive = recursive.is_active();
+                std::thread::spawn(move || {
+                    let _ = sender.send(apply_permissions(&path, mode, recursive));
+                });
+                let output = output.clone();
+                let button = button.clone();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok((changed, _))) => {
+                            output.set_text(&format!("Permissions updated on {changed} item(s)"));
+                            button.set_sensitive(true);
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => {
+                            output.set_text(&error);
+                            button.set_sensitive(true);
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            output.set_text("Permission update failed");
+                            button.set_sensitive(true);
+                            gtk::glib::ControlFlow::Break
+                        }
+                    }
+                });
+            });
+        }
+    }
     {
         let path = path.to_path_buf();
         let output = extra_details.clone();
