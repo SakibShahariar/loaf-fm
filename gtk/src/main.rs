@@ -5999,7 +5999,7 @@ fn metadata_value(value: &serde_json::Value) -> Option<String> {
         serde_json::Value::Bool(value) => value.to_string(),
         _ => String::new(),
     };
-    (!value.is_empty() && value != "0/0" && value.to_ascii_lowercase() != "unknown").then_some(value)
+    (!value.is_empty() && value != "0" && value != "0/0" && value.to_ascii_lowercase() != "unknown").then_some(value)
 }
 
 fn collect_media_metadata_from_json(
@@ -6021,8 +6021,8 @@ fn collect_media_metadata_from_json(
     };
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(exif_json) {
         if let Some(object) = value.as_array().and_then(|items| items.first()).and_then(|item| item.as_object()) {
-            let width = object.get("ImageWidth").or_else(|| object.get("ExifImageWidth"));
-            let height = object.get("ImageHeight").or_else(|| object.get("ExifImageHeight"));
+            let width = object.iter().find(|(key, _)| key.ends_with("ImageWidth")).map(|(_, value)| value);
+            let height = object.iter().find(|(key, _)| key.ends_with("ImageHeight")).map(|(_, value)| value);
             if let (Some(width), Some(height)) = (width.and_then(metadata_value), height.and_then(metadata_value)) {
                 add("ImageWidth", &serde_json::Value::String(format!("{width} × {height}")));
             }
