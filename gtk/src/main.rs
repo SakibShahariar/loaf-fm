@@ -4254,6 +4254,104 @@ fn epub_rich_label(markup: &str, scale: f64) -> gtk::Label {
     label
 }
 
+fn append_embedded_image_preview(parent: &gtk::Box, path: &Path, alt: &str) {
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= 32 * 1024 * 1024 => metadata,
+        Ok(_) => {
+            let label = gtk::Label::new(Some(&format!("[Image exceeds the 32 MiB preview limit: {alt}]")));
+            label.add_css_class("dim-label");
+            label.set_xalign(0.0);
+            parent.append(&label);
+            return;
+        }
+        Err(error) => {
+            let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt} — {error}]")));
+            label.add_css_class("dim-label");
+            label.set_xalign(0.0);
+            parent.append(&label);
+            return;
+        }
+    };
+    let _ = metadata;
+    let file = gtk::gio::File::for_path(path);
+    let texture = match gtk::gdk::Texture::from_file(&file) {
+        Ok(texture) => texture,
+        Err(error) => {
+            let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt} — {error}]")));
+            label.add_css_class("dim-label");
+            label.set_xalign(0.0);
+            parent.append(&label);
+            return;
+        }
+    };
+    let natural_width = texture.width().max(1);
+    let natural_height = texture.height().max(1);
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let zoom_out = gtk::Button::with_label("−");
+    zoom_out.set_tooltip_text(Some("Zoom out"));
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    zoom_in.set_tooltip_text(Some("Zoom in"));
+    let reset = gtk::Button::with_label("Reset");
+    let caption = gtk::Label::new(Some(alt));
+    caption.add_css_class("dim-label");
+    caption.set_xalign(0.0);
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&reset);
+    let picture = gtk::Picture::for_file(&file);
+    picture.set_can_shrink(true);
+    picture.set_keep_aspect_ratio(true);
+    picture.set_halign(gtk::Align::Start);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .min_content_height(140)
+        .max_content_height(340)
+        .child(&picture)
+        .build();
+    container.set_margin_top(6);
+    container.set_margin_bottom(6);
+    container.append(&caption);
+    container.append(&toolbar);
+    container.append(&scroll);
+    parent.append(&container);
+    let scale = Rc::new(Cell::new(1.0f64));
+    let apply_scale = {
+        let picture = picture.clone();
+        let label = zoom_label.clone();
+        move |value: f64| {
+            let width = (natural_width as f64 * value).round().clamp(24.0, 12000.0) as i32;
+            let height = (natural_height as f64 * value).round().clamp(24.0, 12000.0) as i32;
+            picture.set_size_request(width, height);
+            label.set_text(&format!("{}%", (value * 100.0).round() as u32));
+        }
+    };
+    apply_scale(scale.get());
+    {
+        let scale = scale.clone();
+        let apply = apply_scale.clone();
+        zoom_out.connect_clicked(move |_| {
+            scale.set((scale.get() - 0.1).max(0.25));
+            apply(scale.get());
+        });
+    }
+    {
+        let scale = scale.clone();
+        let apply = apply_scale.clone();
+        zoom_in.connect_clicked(move |_| {
+            scale.set((scale.get() + 0.1).min(4.0));
+            apply(scale.get());
+        });
+    }
+    reset.connect_clicked(move |_| {
+        scale.set(1.0);
+        apply_scale(1.0);
+    });
+}
+
 fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path, scale: f64) {
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
@@ -4280,14 +4378,7 @@ fn append_epub_html_widgets(parent: &gtk::Box, html: &str, chapter_path: &Path, 
             link.set_halign(gtk::Align::Start);
             parent.append(&link);
         } else if let Some(image_path) = resolve_epub_image_path(chapter_path, &source) {
-            let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(image_path));
-            picture.set_can_shrink(true);
-            picture.set_keep_aspect_ratio(true);
-            picture.set_hexpand(true);
-            picture.set_halign(gtk::Align::Fill);
-            picture.set_margin_top(8);
-            picture.set_margin_bottom(8);
-            parent.append(&picture);
+            append_embedded_image_preview(parent, &image_path, &alt);
         } else {
             let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt}]")));
             label.add_css_class("dim-label");
@@ -4615,14 +4706,7 @@ fn append_office_html_widgets(parent: &gtk::Box, html: &str, scale: f64) {
             None
         };
         if let Some(path) = image.filter(|path| path.is_file()) {
-            let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
-            picture.set_can_shrink(true);
-            picture.set_keep_aspect_ratio(true);
-            picture.set_hexpand(true);
-            picture.set_halign(gtk::Align::Start);
-            picture.set_margin_top(8);
-            picture.set_margin_bottom(8);
-            parent.append(&picture);
+            append_embedded_image_preview(parent, &path, &alt);
         } else if source.starts_with("http://") || source.starts_with("https://") {
             let link = gtk::LinkButton::with_label(&source, &format!("Open image: {alt}"));
             link.set_halign(gtk::Align::Start);
