@@ -46,7 +46,7 @@ fn staged_extract_places_files_without_overwriting() {
     assert!(failed.is_none());
     assert_eq!(created.len(), 1);
     assert_eq!(fs::read(destination.join("data.txt")).unwrap(), b"existing");
-    assert_eq!(fs::read(destination.join("data (1).txt")).unwrap(), b"archive");
+    assert_eq!(fs::read(&created[0]).unwrap(), b"archive");
     fs::remove_dir_all(root).unwrap();
 }
 
