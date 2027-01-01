@@ -3568,7 +3568,7 @@ fn batch_rename_preview(
         }.trim().to_string();
 
         if new_name.is_empty() || new_name == "." || new_name == ".."
-            || new_name.contains('/') || new_name.contains('\\0')
+            || new_name.contains('/') || new_name.contains('\0')
         {
             return Err(format!("Invalid new name for {original}"));
         }
