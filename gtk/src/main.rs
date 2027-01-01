@@ -430,7 +430,7 @@ fn build_ui(app: &adw::Application) {
         file_list.connect_row_activated(move |_, row| {
             let Some(name) = row.tooltip_text() else { return };
             let current = nav.borrow().current.clone();
-            let target = if Path::new(name.as_str()).is_absolute() { PathBuf::from(name.as_str()) } else { current.join(name.as_str()) };
+            let target = if Path::new(name.as_str()).is_absolute() { PathBuf::from(name.as_str()) } else { entry_path(&current, name.as_str()) };
             if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
@@ -678,7 +678,7 @@ fn build_ui(app: &adw::Application) {
         let up = secondary_up.clone();
         secondary_list.connect_row_activated(move |_, row| {
             let Some(name) = row.tooltip_text() else { return };
-            let path = nav.borrow().current.join(name.as_str());
+            let path = entry_path(&nav.borrow().current, name.as_str());
             if path.is_dir() {
                 navigate(&nav, &path, true);
                 entry.set_text(&path.to_string_lossy());
@@ -2517,7 +2517,7 @@ fn render_files(
 
         let row = gtk::ListBoxRow::new();
         row.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
-        row.set_tooltip_text(Some(&entry.path));
+        row.set_tooltip_text(Some(if entry.detail.is_empty() { entry.name.as_str() } else { entry.path.as_str() }));
         row.set_visible(visible_paths.contains(&path));
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         line.set_margin_top(7);
@@ -2706,7 +2706,7 @@ fn render_files(
         if let Some(grid) = grid.as_ref() {
             let child = gtk::FlowBoxChild::new();
             child.set_widget_name(if entry.is_hidden { "hidden-entry" } else { "normal-entry" });
-            child.set_tooltip_text(Some(&entry.path));
+            child.set_tooltip_text(Some(if entry.detail.is_empty() { entry.name.as_str() } else { entry.path.as_str() }));
             child.set_visible(visible_paths.contains(&path));
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -3718,6 +3718,15 @@ fn transfer_between_panes(
         }
     });
 }
+fn entry_path(current: &Path, stored: &str) -> PathBuf {
+    let path = Path::new(stored);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        current.join(path)
+    }
+}
+
 fn start_recursive_search(
     query: &str,
     show_hidden: bool,
