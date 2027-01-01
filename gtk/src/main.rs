@@ -252,6 +252,7 @@ fn build_ui(app: &adw::Application) {
         }
     }
 
+    let sidebar_trash_button = gtk::Button::new();
     {
         let row = gtk::ListBoxRow::new();
         let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -264,7 +265,6 @@ fn build_ui(app: &adw::Application) {
         label.set_xalign(0.0);
         label.set_hexpand(true);
         item.append(&label);
-        let sidebar_trash_button = gtk::Button::new();
         sidebar_trash_button.set_hexpand(true);
         sidebar_trash_button.set_halign(gtk::Align::Fill);
         sidebar_trash_button.set_child(Some(&item));
