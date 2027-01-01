@@ -3486,7 +3486,7 @@ fn show_quick_look_internal(parent: &impl IsA<gtk::Window>, path: &Path, back_to
         .default_height(560)
         .build();
 
-    if let Some(directory) = path.parent().filter(|directory| {
+    if let Some(directory) = path.ancestors().find(|directory| {
         directory.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("loaf-archive-preview-"))
     }) {
         let cleanup = directory.to_path_buf();
