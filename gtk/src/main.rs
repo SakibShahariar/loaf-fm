@@ -4292,10 +4292,13 @@ fn office_column_name(mut column: usize) -> String {
     name
 }
 
-fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
+fn build_office_sheet_grid(sheet: &serde_json::Value, scale: f64) -> (gtk::Grid, bool) {
     let grid = gtk::Grid::new();
     grid.set_row_spacing(1);
     grid.set_column_spacing(1);
+    let css = gtk::CssProvider::new();
+    css.load_from_data(&format!("label {{ font-size: {:.2}pt; }}", 10.0 * scale));
+    grid.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     let mut rendered = 0usize;
     let columns = sheet["columns"].as_u64().unwrap_or(0).min(1000) as usize;
     let corner = gtk::Label::new(Some(""));
@@ -4353,7 +4356,7 @@ fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
                     label.set_tooltip_text(Some(formula));
                 }
                 if let Some(width) = sheet["widths"].get(column as usize).and_then(serde_json::Value::as_f64) {
-                    label.set_size_request(width.clamp(24.0, 600.0) as i32, -1);
+                    label.set_size_request((width * scale).clamp(24.0, 1200.0) as i32, -1);
                 }
                 let span = cell["w"].as_u64().unwrap_or(1).clamp(1, 100) as i32;
                 grid.attach(&label, column + 1, row_index as i32 + 1, span, 1);
@@ -4362,18 +4365,70 @@ fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
             if rendered >= 10000 { break; }
         }
     }
+    (grid, rendered >= 10000)
+}
+
+fn append_office_sheet(body: &gtk::Box, sheet: &serde_json::Value) {
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_halign(gtk::Align::Center);
+    let zoom_out = gtk::Button::with_label("−");
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    let zoom_reset = gtk::Button::with_label("Reset");
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&zoom_reset);
     let scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
-        .child(&grid)
         .build();
+    let note = gtk::Label::new(Some("Sheet preview limited to the first 10,000 visible cells."));
+    note.add_css_class("dim-label");
+    note.set_halign(gtk::Align::Start);
+    note.set_visible(false);
+    body.append(&toolbar);
     body.append(&scroll);
-    if rendered >= 10000 {
-        let note = gtk::Label::new(Some("Sheet preview limited to the first 10,000 visible cells."));
-        note.add_css_class("dim-label");
-        note.set_halign(gtk::Align::Start);
-        body.append(&note);
+    body.append(&note);
+    let sheet = Rc::new(sheet.clone());
+    let scale = Rc::new(Cell::new(1.0f64));
+    let render = {
+        let scroll = scroll.clone();
+        let note = note.clone();
+        let sheet = sheet.clone();
+        move |value: f64| {
+            let (grid, truncated) = build_office_sheet_grid(&sheet, value);
+            scroll.set_child(Some(&grid));
+            note.set_visible(truncated);
+        }
+    };
+    render(scale.get());
+    {
+        let scale = scale.clone();
+        let render = render.clone();
+        let label = zoom_label.clone();
+        zoom_out.connect_clicked(move |_| {
+            scale.set((scale.get() - 0.1).max(0.5));
+            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render(scale.get());
+        });
     }
+    {
+        let scale = scale.clone();
+        let render = render.clone();
+        let label = zoom_label.clone();
+        zoom_in.connect_clicked(move |_| {
+            scale.set((scale.get() + 0.1).min(3.0));
+            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render(scale.get());
+        });
+    }
+    zoom_reset.connect_clicked(move |_| {
+        scale.set(1.0);
+        zoom_label.set_text("100%");
+        render(1.0);
+    });
 }
 
 fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f64, height: f64) {
