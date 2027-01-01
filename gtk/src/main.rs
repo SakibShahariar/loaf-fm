@@ -3490,21 +3490,24 @@ fn markdown_pango_markup(html: &str) -> String {
         .replace(";\">", "\">")
 }
 
-fn markdown_label(markup: &str) -> gtk::Label {
+fn markdown_label(markup: &str, scale: f64) -> gtk::Label {
     let label = gtk::Label::new(None);
     label.set_markup(&markdown_pango_markup(markup));
     label.set_xalign(0.0);
     label.set_wrap(true);
     label.set_selectable(true);
+    let css = gtk::CssProvider::new();
+    css.load_from_data(&format!("label {{ font-size: {:.2}pt; }}", 12.0 * scale));
+    label.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     label
 }
 
-fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Block], base: &Path) {
+fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Block], base: &Path, scale: f64) {
     use loaf_core::markdown::Block;
     for block in blocks {
         match block {
             Block::Heading { level, html } => {
-                let label = markdown_label(html);
+                let label = markdown_label(html, scale);
                 label.add_css_class(match level {
                     1 => "title-1",
                     2 => "title-2",
@@ -3547,7 +3550,7 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 grid.set_column_spacing(12);
                 grid.set_row_spacing(6);
                 for (column, cell) in head.iter().enumerate() {
-                    let label = markdown_label(cell);
+                    let label = markdown_label(cell, scale);
                     label.add_css_class("heading");
                     grid.attach(&label, column as i32, 0, 1, 1);
                 }
@@ -3566,18 +3569,18 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 let quote = gtk::Box::new(gtk::Orientation::Vertical, 8);
                 quote.set_margin_start(12);
                 quote.add_css_class("card");
-                append_markdown_blocks(&quote, blocks, base);
+                append_markdown_blocks(&quote, blocks, base, scale);
                 parent.append(&quote);
             }
             Block::Callout { kind, title, blocks } => {
                 let callout = gtk::Box::new(gtk::Orientation::Vertical, 8);
                 callout.set_margin_start(8);
                 callout.add_css_class("card");
-                let heading = gtk::Label::new(Some(if title.is_empty() { kind } else { title }));
+                let heading = markdown_label(if title.is_empty() { kind } else { title }, scale);
                 heading.set_xalign(0.0);
                 heading.add_css_class("heading");
                 callout.append(&heading);
-                append_markdown_blocks(&callout, blocks, base);
+                append_markdown_blocks(&callout, blocks, base, scale);
                 parent.append(&callout);
             }
             Block::List { items } => {
@@ -3591,9 +3594,9 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                         "done" => "☑".to_string(),
                         _ => "•".to_string(),
                     };
-                    let bullet = gtk::Label::new(Some(&marker));
+                    let bullet = markdown_label(&marker, scale);
                     bullet.set_valign(gtk::Align::Start);
-                    let content = markdown_label(&item.html);
+                    let content = markdown_label(&item.html, scale);
                     row.append(&bullet);
                     row.append(&content);
                     list.append(&row);
@@ -3618,7 +3621,7 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                         picture.set_halign(gtk::Align::Start);
                         parent.append(&picture);
                     } else if !alt.is_empty() {
-                        let label = gtk::Label::new(Some(alt));
+                        let label = markdown_label(alt, scale);
                         label.set_xalign(0.0);
                         label.add_css_class("dim-label");
                         parent.append(&label);
@@ -3630,10 +3633,10 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 grid.set_column_spacing(16);
                 grid.set_row_spacing(5);
                 for (index, (key, value)) in rows.iter().enumerate() {
-                    let key_label = gtk::Label::new(Some(key));
+                    let key_label = markdown_label(key, scale);
                     key_label.set_xalign(0.0);
                     key_label.add_css_class("dim-label");
-                    let value_label = gtk::Label::new(Some(value));
+                    let value_label = markdown_label(value, scale);
                     value_label.set_xalign(0.0);
                     value_label.set_selectable(true);
                     grid.attach(&key_label, 0, index as i32, 1, 1);
@@ -3650,27 +3653,78 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
 }
 
 fn append_markdown_preview(body: &gtk::Box, path: &Path, source: &str) {
-    let options = loaf_core::markdown::Options {
-        muted: "#777777".into(),
-        accent: "#3584e4".into(),
-        code_bg: "#202020".into(),
-        code_fg: "#eeeeee".into(),
-        mark_bg: "#fff1a8".into(),
-        mono: "monospace".into(),
-    };
-    let blocks = loaf_core::markdown::blocks(source, &options);
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    toolbar.set_halign(gtk::Align::Center);
+    let zoom_out = gtk::Button::with_label("−");
+    let zoom_label = gtk::Label::new(Some("100%"));
+    zoom_label.add_css_class("numeric");
+    let zoom_in = gtk::Button::with_label("+");
+    let zoom_reset = gtk::Button::with_label("Reset");
+    toolbar.append(&zoom_out);
+    toolbar.append(&zoom_label);
+    toolbar.append(&zoom_in);
+    toolbar.append(&zoom_reset);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.set_margin_top(8);
     content.set_margin_bottom(8);
     content.set_margin_start(8);
     content.set_margin_end(8);
-    append_markdown_blocks(&content, &blocks, path.parent().unwrap_or(Path::new("/")));
     let scroll = gtk::ScrolledWindow::builder()
         .hexpand(true)
         .vexpand(true)
         .child(&content)
         .build();
+    body.append(&toolbar);
     body.append(&scroll);
+    let source = source.to_string();
+    let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+    let scale = Rc::new(Cell::new(1.0f64));
+    let render = {
+        let content = content.clone();
+        let source = source.clone();
+        let base = base.clone();
+        move |value: f64| {
+            while let Some(child) = content.first_child() {
+                content.remove(&child);
+            }
+            let options = loaf_core::markdown::Options {
+                muted: "#777777".into(),
+                accent: "#3584e4".into(),
+                code_bg: "#202020".into(),
+                code_fg: "#eeeeee".into(),
+                mark_bg: "#fff1a8".into(),
+                mono: "monospace".into(),
+            };
+            let blocks = loaf_core::markdown::blocks(&source, &options);
+            append_markdown_blocks(&content, &blocks, &base, value);
+        }
+    };
+    render(scale.get());
+    {
+        let scale = scale.clone();
+        let render = render.clone();
+        let label = zoom_label.clone();
+        zoom_out.connect_clicked(move |_| {
+            scale.set((scale.get() - 0.1).max(0.5));
+            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render(scale.get());
+        });
+    }
+    {
+        let scale = scale.clone();
+        let render = render.clone();
+        let label = zoom_label.clone();
+        zoom_in.connect_clicked(move |_| {
+            scale.set((scale.get() + 0.1).min(3.0));
+            label.set_text(&format!("{}%", (scale.get() * 100.0).round() as u32));
+            render(scale.get());
+        });
+    }
+    zoom_reset.connect_clicked(move |_| {
+        scale.set(1.0);
+        zoom_label.set_text("100%");
+        render(1.0);
+    });
 }
 
 fn escape_pango_text(value: &str) -> String {
