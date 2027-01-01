@@ -6407,6 +6407,18 @@ fn calculate_file_checksums(path: &Path) -> std::io::Result<(String, String)> {
 }
 
 #[cfg(unix)]
+fn effective_uid_from_proc_status(status: &str) -> Option<u32> {
+    status.lines().find_map(|line| {
+        let values = line.strip_prefix("Uid:")?.split_whitespace().collect::<Vec<_>>();
+        values.get(1)?.parse().ok()
+    })
+}
+
+fn effective_uid() -> Option<u32> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    effective_uid_from_proc_status(&status)
+}
+
 fn apply_permissions(path: &Path, mode: u32, recursive: bool) -> Result<(usize, usize), String> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let root_meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
@@ -7853,14 +7865,45 @@ fn show_properties_dialog(
         }
         let recursive_permissions = gtk::CheckButton::with_label("Apply to everything inside");
         let can_change_permissions = metadata.as_ref().is_some_and(|value| !value.file_type().is_symlink());
+        let is_owner = metadata.as_ref().is_some_and(|value| effective_uid() == Some(value.uid()));
         permission_grid.set_visible(can_change_permissions);
+        permission_grid.set_sensitive(is_owner);
         recursive_permissions.set_visible(can_change_permissions && is_dir);
+        recursive_permissions.set_sensitive(is_owner);
+        let mode_preview = gtk::Label::new(Some(&format!("{:03o}", current_mode & 0o777)));
+        mode_preview.add_css_class("numeric");
+        mode_preview.set_selectable(true);
+        let preview_checks = permission_checks.clone();
+        let preview = mode_preview.clone();
+        let permission_bits = [0o400, 0o200, 0o100, 0o040, 0o020, 0o010, 0o004, 0o002, 0o001];
+        for check in &permission_checks {
+            let checks = preview_checks.clone();
+            let output = preview.clone();
+            check.connect_toggled(move |_| {
+                let mode = checks.iter().zip(permission_bits).fold(0u32, |mode, (check, bit)| {
+                    if check.is_active() { mode | bit } else { mode }
+                });
+                output.set_text(&format!("{:03o}", mode));
+            });
+        }
         let apply_permissions_button = gtk::Button::with_label("Apply Permissions");
         apply_permissions_button.set_visible(can_change_permissions);
+        apply_permissions_button.set_sensitive(is_owner);
         let permission_status = gtk::Label::new(None);
         permission_status.set_xalign(0.0);
         permission_status.set_wrap(true);
+        if can_change_permissions && !is_owner {
+            let owner_note = gtk::Label::new(Some("Only the file owner can change these permissions."));
+            owner_note.add_css_class("warning");
+            owner_note.set_xalign(0.0);
+            owner_note.set_wrap(true);
+            permissions_page.append(&owner_note);
+        }
         permissions_page.append(&permission_grid);
+        let mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        mode_row.append(&gtk::Label::new(Some("Octal mode")));
+        mode_row.append(&mode_preview);
+        permissions_page.append(&mode_row);
         permissions_page.append(&recursive_permissions);
         permissions_page.append(&apply_permissions_button);
         permission_status.set_visible(can_change_permissions);
@@ -10253,6 +10296,13 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn effective_uid_parser_uses_effective_not_real_uid() {
+        let status = "Name:\ttest\nUid:\t1000\t1001\t1000\t1001\nGid:\t1000\t1000\t1000\t1000\n";
+        assert_eq!(effective_uid_from_proc_status(status), Some(1001));
+        assert_eq!(effective_uid_from_proc_status("Name:\ttest\nGid:\t1000\n"), None);
+    }
+
     #[test]
     fn recursive_permissions_skip_symbolic_links() {
         use std::os::unix::fs::{PermissionsExt, symlink};
