@@ -6389,7 +6389,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                 result.set_text("Calculate checksums first");
                 return;
             };
-            if expected == *md5 || expected == *sha256 {
+            if expected == md5.as_str() || expected == sha256.as_str() {
                 result.set_text("✓ Match");
                 result.add_css_class("success");
                 result.remove_css_class("error");
