@@ -1600,6 +1600,7 @@ fn build_ui(app: &adw::Application) {
         let list = file_list.clone();
         let grid = file_grid.clone();
         let parent_window = window.downgrade();
+        let status_label = status.clone();
         let add_tab_shortcut = add_tab.clone();
         let tab_buttons_shortcut = tab_buttons.clone();
         let tab_strip_shortcut = tabs_box.clone();
@@ -2890,7 +2891,7 @@ fn attach_grid_actions(
 }
 
 fn show_rename_dialog(
-    parent: &gtk::Window,
+    parent: &impl IsA<gtk::Window>,
     source: &Path,
     nav: &Rc<RefCell<Navigation>>,
     list: &gtk::ListBox,
@@ -2899,7 +2900,7 @@ fn show_rename_dialog(
 ) {
     let dialog = gtk::Dialog::with_buttons(
         Some("Rename"),
-        Some(parent),
+        Some(parent.upcast_ref()),
         gtk::DialogFlags::MODAL,
         &[("Cancel", gtk::ResponseType::Cancel), ("Rename", gtk::ResponseType::Accept)],
     );
@@ -2938,7 +2939,7 @@ fn show_rename_dialog(
 }
 
 fn show_create_folder_dialog(
-    parent: &gtk::Window,
+    parent: &impl IsA<gtk::Window>,
     nav: &Rc<RefCell<Navigation>>,
     list: &gtk::ListBox,
     location: &gtk::Entry,
@@ -2946,7 +2947,7 @@ fn show_create_folder_dialog(
 ) {
     let dialog = gtk::Dialog::with_buttons(
         Some("Create Folder"),
-        Some(parent),
+        Some(parent.upcast_ref()),
         gtk::DialogFlags::MODAL,
         &[("Cancel", gtk::ResponseType::Cancel), ("Create", gtk::ResponseType::Accept)],
     );
