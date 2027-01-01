@@ -413,6 +413,28 @@ mod tests {
     }
 
     #[test]
+    fn progress_callback_reports_monotonic_entry_and_directory_counts() {
+        let tmp = Temp::new();
+        for index in 0..5 {
+            let dir = tmp.0.join(format!("folder-{index}"));
+            fs::create_dir_all(&dir).unwrap();
+            for file in 0..3 {
+                fs::write(dir.join(format!("file-{file}")), vec![file as u8; 1024]).unwrap();
+            }
+        }
+        let mut snapshots = Vec::new();
+        let tree = DiskUsageTree::scan_with_progress(&tmp.0, &|| false, &mut |entries, dirs| {
+            snapshots.push((entries, dirs));
+        }).unwrap();
+        assert!(tree.is_some());
+        assert!(snapshots.len() > 1);
+        assert!(snapshots.windows(2).all(|pair| {
+            pair[1].0 >= pair[0].0 && pair[1].1 >= pair[0].1
+        }));
+        assert_eq!(snapshots.last().copied(), Some((20, 6)));
+    }
+
+    #[test]
     fn cancellation_returns_without_a_partial_tree() {
         let tmp = Temp::new();
         for index in 0..30 {
