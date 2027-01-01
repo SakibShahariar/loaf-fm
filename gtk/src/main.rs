@@ -7746,7 +7746,7 @@ mod clipboard_tests {
     fn parses_gnome_cut_clipboard_and_decodes_uris() {
         let parsed = parse_file_clipboard_payload(
             "x-special/gnome-copied-files",
-            "cut\\nfile:///tmp/My%20Folder\\nfile:///tmp/second\\n",
+            "cut\nfile:///tmp/My%20Folder\nfile:///tmp/second\n",
         ).expect("valid GNOME file clipboard");
         assert!(parsed.cut);
         assert_eq!(parsed.paths, vec![PathBuf::from("/tmp/My Folder"), PathBuf::from("/tmp/second")]);
@@ -7756,7 +7756,7 @@ mod clipboard_tests {
     fn parses_uri_list_as_copy_and_deduplicates_paths() {
         let parsed = parse_file_clipboard_payload(
             "text/uri-list",
-            "# comment\\r\\nfile:///tmp/a\\r\\nfile:///tmp/a\\r\\nfile:///tmp/b\\r\\n",
+            "# comment\r\nfile:///tmp/a\r\nfile:///tmp/a\r\nfile:///tmp/b\r\n",
         ).expect("valid URI list");
         assert!(!parsed.cut);
         assert_eq!(parsed.paths, vec![PathBuf::from("/tmp/a"), PathBuf::from("/tmp/b")]);
@@ -7764,7 +7764,7 @@ mod clipboard_tests {
 
     #[test]
     fn rejects_non_file_clipboard_data() {
-        assert!(parse_file_clipboard_payload("x-special/gnome-copied-files", "move\\nfile:///tmp/a\\n").is_none());
+        assert!(parse_file_clipboard_payload("x-special/gnome-copied-files", "move\nfile:///tmp/a\n").is_none());
         assert!(parse_file_clipboard_payload("text/uri-list", "https://example.com/file").is_none());
     }
 }
