@@ -10654,6 +10654,17 @@ mod checksum_verification_tests {
     }
 
     #[test]
+    fn file_type_icon_keys_group_common_formats_and_keep_unknown_extensions_distinct() {
+        assert_eq!(file_type_icon_key(Path::new("/tmp/photo.JPEG"), false).as_deref(), Some("image"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/movie.mkv"), false).as_deref(), Some("video"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/book.pdf"), false).as_deref(), Some("pdf"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/source.rs"), false).as_deref(), Some("code"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/data.xyz"), false).as_deref(), Some("extension:xyz"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/folder"), true).as_deref(), Some("folder"));
+        assert_eq!(file_type_icon_key(Path::new("/tmp/README"), false), None);
+    }
+
+    #[test]
     fn custom_icon_filter_accepts_supported_formats_with_size_limit() {
         assert!(custom_icon_extension_allowed(Path::new("icon.PNG"), 1024));
         assert!(custom_icon_extension_allowed(Path::new("icon.svg"), 1024));
