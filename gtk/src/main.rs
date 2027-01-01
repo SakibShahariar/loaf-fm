@@ -5465,4 +5465,30 @@ mod tests {
         assert_eq!(decoded.kind, saved.kind);
         assert!(decoded.show_hidden && decoded.case_sensitive);
     }
+
+    #[test]
+    fn file_checksums_match_known_vectors() {
+        let path = std::env::temp_dir().join(format!("loaf-checksum-{}", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let (md5, sha256) = calculate_file_checksums(&path).unwrap();
+        assert_eq!(md5, "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn folder_size_does_not_follow_symlinks() {
+        let root = std::env::temp_dir().join(format!("loaf-folder-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("nested/data.bin"), b"12345").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("nested"), root.join("loop")).unwrap();
+        let (bytes, files, directories, errors) = calculate_directory_size(&root);
+        assert_eq!(bytes, 5);
+        assert_eq!(files, 1);
+        assert_eq!(directories, 1);
+        assert_eq!(errors, 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
