@@ -4952,6 +4952,7 @@ fn show_archive_password_dialog(
                 status.set_text("Enter the archive password");
                 return;
             }
+            nav.borrow_mut().archive_passwords.insert(archive_path.clone(), value.clone());
             dialog.close();
             extract_archive_with_password(
                 &parent,
@@ -4980,7 +4981,8 @@ fn extract_archive(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
-    extract_archive_with_password(parent, archive_path, into_subfolder, "", nav, list, location, status);
+    let password = nav.borrow().archive_passwords.get(archive_path).cloned().unwrap_or_default();
+    extract_archive_with_password(parent, archive_path, into_subfolder, &password, nav, list, location, status);
 }
 
 fn extract_archive_with_password(
