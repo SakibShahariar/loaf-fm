@@ -23,5 +23,8 @@ pub mod util;
 #[path = "../../../src/search.rs"]
 pub mod search;
 
+#[path = "../../../src/xdg.rs"]
+pub mod xdg;
+
 /// Shared filtering, presentation and path-keyed selection state.
 pub mod view_state;
