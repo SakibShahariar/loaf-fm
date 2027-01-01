@@ -6384,13 +6384,20 @@ fn parse_phosphor_icon_spec(spec: &str) -> Option<(char, String, String)> {
 
 fn phosphor_icon_label(spec: &str, pixels: i32) -> Option<gtk::Label> {
     let (glyph, family, color) = parse_phosphor_icon_spec(spec)?;
-    let label = gtk::Label::new(None);
+    let value: serde_json::Value = serde_json::from_str(spec).ok()?;
+    let weight = value["weight"].as_str().unwrap_or("regular");
     let size = pixels.max(8) * gtk::pango::SCALE;
-    if color.is_empty() {
-        label.set_markup(&format!("<span font_family=\"{family}\" size=\"{size}\">{glyph}</span>"));
+    let color_attr = if color.is_empty() { String::new() } else { format!(" foreground=\"{color}\"") };
+    let markup = if weight == "duotone" && !matches!(value["name"].as_str()?, "plus" | "minus" | "x") {
+        let overlay = char::from_u32(glyph as u32 + 1)?;
+        format!(
+            "<span font_family=\"{family}\"{color_attr} foreground_alpha=\"32768\" size=\"{size}\">{glyph}</span><span font_family=\"{family}\"{color_attr} size=\"{size}\">{overlay}</span>"
+        )
     } else {
-        label.set_markup(&format!("<span font_family=\"{family}\" foreground=\"{color}\" size=\"{size}\">{glyph}</span>"));
-    }
+        format!("<span font_family=\"{family}\"{color_attr} size=\"{size}\">{glyph}</span>")
+    };
+    let label = gtk::Label::new(None);
+    label.set_markup(&markup);
     label.set_halign(gtk::Align::Center);
     label.set_valign(gtk::Align::Center);
     label.set_tooltip_text(Some("Custom Phosphor glyph"));
