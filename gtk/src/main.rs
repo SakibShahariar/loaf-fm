@@ -293,6 +293,9 @@ fn build_ui(app: &adw::Application) {
     let new_template_button = gtk::MenuButton::with_label("New from Template");
     new_template_button.set_tooltip_text(Some("Create a file from an XDG template"));
     toolbar.append(&new_template_button);
+    let scripts_button = gtk::MenuButton::with_label("Scripts");
+    scripts_button.set_tooltip_text(Some("Run a Nautilus-compatible script on selected items"));
+    toolbar.append(&scripts_button);
     let batch_rename_button = gtk::Button::with_label("Batch Rename…");
     batch_rename_button.set_tooltip_text(Some("Rename multiple selected items with a pattern or find-and-replace"));
     toolbar.append(&batch_rename_button);
@@ -1045,6 +1048,9 @@ fn build_ui(app: &adw::Application) {
     let secondary_new_template = gtk::MenuButton::with_label("New from Template");
     secondary_new_template.set_tooltip_text(Some("Create a file from an XDG template in the second pane"));
     secondary_toolbar.append(&secondary_new_template);
+    let secondary_scripts = gtk::MenuButton::with_label("Scripts");
+    secondary_scripts.set_tooltip_text(Some("Run a script on selected second-pane items"));
+    secondary_toolbar.append(&secondary_scripts);
     let secondary_copy = gtk::Button::with_label("Copy");
     let secondary_cut = gtk::Button::with_label("Cut");
     let secondary_paste = gtk::Button::with_label("Paste");
@@ -2616,6 +2622,8 @@ fn build_ui(app: &adw::Application) {
 
     configure_template_menu(&new_template_button, &window, &navigation, &file_list, &location, &status);
     configure_template_menu(&secondary_new_template, &window, &secondary_nav, &secondary_list, &secondary_location, &secondary_status);
+    configure_scripts_menu(&scripts_button, &navigation, &status);
+    configure_scripts_menu(&secondary_scripts, &secondary_nav, &secondary_status);
 
     {
         let nav = navigation.clone();
@@ -6854,7 +6862,7 @@ fn is_loaf_file_clipboard(clipboard: &gtk::gdk::Clipboard) -> bool {
         && formats.contain_mime_type("x-special/gnome-copied-files")
 }
 
-fn flatten_template_items(
+fn flatten_menu_files(
     items: &[loaf_core::xdg::MenuFile],
     prefix: &str,
     out: &mut Vec<(String, PathBuf)>,
@@ -6868,7 +6876,7 @@ fn flatten_template_items(
         if item.children.is_empty() {
             out.push((label, PathBuf::from(&item.path)));
         } else {
-            flatten_template_items(&item.children, &label, out);
+            flatten_menu_files(&item.children, &label, out);
         }
     }
 }
@@ -6888,7 +6896,7 @@ fn configure_template_menu(
     menu.set_margin_start(6);
     menu.set_margin_end(6);
     let mut templates = Vec::new();
-    flatten_template_items(&loaf_core::xdg::templates(), "", &mut templates);
+    flatten_menu_files(&loaf_core::xdg::templates(), "", &mut templates);
     if templates.is_empty() {
         let empty = gtk::Label::new(Some("No templates found in your Templates folder"));
         empty.add_css_class("dim-label");
@@ -6918,6 +6926,65 @@ fn configure_template_menu(
                         &location,
                         &status,
                     );
+                }
+                if let Some(popover) = popover_weak.upgrade() {
+                    popover.popdown();
+                }
+            });
+            menu.append(&item);
+        }
+    }
+    popover.set_child(Some(&menu));
+    button.set_popover(Some(&popover));
+}
+
+fn configure_scripts_menu(
+    button: &gtk::MenuButton,
+    nav: &Rc<RefCell<Navigation>>,
+    status: &gtk::Label,
+) {
+    let popover = gtk::Popover::new();
+    let menu = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    menu.set_margin_top(6);
+    menu.set_margin_bottom(6);
+    menu.set_margin_start(6);
+    menu.set_margin_end(6);
+    let mut scripts = Vec::new();
+    flatten_menu_files(&loaf_core::xdg::scripts(), "", &mut scripts);
+    if scripts.is_empty() {
+        let empty = gtk::Label::new(Some("No executable scripts found"));
+        empty.add_css_class("dim-label");
+        empty.set_margin_top(8);
+        empty.set_margin_bottom(8);
+        menu.append(&empty);
+        button.set_sensitive(false);
+    } else {
+        button.set_sensitive(true);
+        for (label, script) in scripts {
+            let item = gtk::Button::with_label(&label);
+            item.add_css_class("flat");
+            item.set_halign(gtk::Align::Fill);
+            let nav = nav.clone();
+            let status = status.clone();
+            let popover_weak = popover.downgrade();
+            item.connect_clicked(move |_| {
+                let (current_dir, selected, virtual_view) = {
+                    let state = nav.borrow();
+                    let mut selected: Vec<PathBuf> = state.view.selected_paths().iter().cloned().collect();
+                    selected.sort();
+                    (
+                        state.current.clone(),
+                        selected,
+                        state.trash_mode || state.current.to_string_lossy().starts_with("archive://"),
+                    )
+                };
+                if virtual_view || !current_dir.is_dir() {
+                    status.set_text("Scripts can only run in a real folder");
+                } else {
+                    match loaf_core::xdg::run_script(&script, &current_dir, &selected) {
+                        Ok(()) => status.set_text(&format!("Started script: {label}")),
+                        Err(error) => status.set_text(&format!("Could not start script: {error}")),
+                    }
                 }
                 if let Some(popover) = popover_weak.upgrade() {
                     popover.popdown();
