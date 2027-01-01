@@ -1026,8 +1026,10 @@ fn build_ui(app: &adw::Application) {
                 let target = selected_preview_path(&nav);
                 if let (Some(parent), Some(path)) = (parent_window.upgrade(), target) {
                     show_quick_look(&parent, &path);
-                    return gtk::glib::Propagation::Stop;
                 }
+                // Do not let the window-level handler preview the primary
+                // pane when Space was pressed in an empty secondary pane.
+                return gtk::glib::Propagation::Stop;
             }
             if key == gtk::gdk::Key::F5 {
                 let path = nav.borrow().current.clone();
