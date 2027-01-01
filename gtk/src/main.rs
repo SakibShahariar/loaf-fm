@@ -892,6 +892,9 @@ fn build_ui(app: &adw::Application) {
         let status_label = secondary_status.clone();
         let hidden_toggle = secondary_hidden.clone();
         let backup_toggle = secondary_backups.clone();
+        let back_button = secondary_back.clone();
+        let forward_button = secondary_forward.clone();
+        let up_button = secondary_up.clone();
         let copy_other = secondary_copy_other.clone();
         let move_other = secondary_move_other.clone();
         let seed = tab_seed.clone();
@@ -922,6 +925,7 @@ fn build_ui(app: &adw::Application) {
                     navigate(&nav, &path, true);
                     entry.set_text(&path.to_string_lossy());
                     populate_files(&list, &path, &nav, &entry, &status_label);
+                    update_navigation_buttons(&nav, &back_button, &forward_button, &up_button);
                 }
                 return gtk::glib::Propagation::Stop;
             }
