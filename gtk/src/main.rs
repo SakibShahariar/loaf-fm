@@ -2919,8 +2919,15 @@ fn show_rename_dialog(
         if response == gtk::ResponseType::Accept {
             let new_name = entry.text();
             let new_name = new_name.trim();
-            if new_name.is_empty() || new_name == "." || new_name == ".." || new_name.contains('/') {
+            if new_name.is_empty()
+                || new_name == "."
+                || new_name == ".."
+                || new_name.contains('/')
+                || new_name.contains('\0')
+            {
                 status.set_text("Enter a valid file name");
+            } else if source.file_name().and_then(|name| name.to_str()) == Some(new_name) {
+                status.set_text("Name is unchanged");
             } else if let Some(parent) = source.parent() {
                 let directory = parent.to_path_buf();
                 let destination = directory.join(new_name);
