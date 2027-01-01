@@ -6,7 +6,7 @@ license = "MIT"
 description = "Native GTK4/libadwaita frontend prototype for Loaf"
 
 [dependencies]
-gtk = { package = "gtk4", version = "0.10", features = ["v4_8"] }
+gtk = { package = "gtk4", version = "0.10", features = ["v4_10"] }
 adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
 loaf-core = { path = "../crates/loaf-core" }
 regex = "1"
