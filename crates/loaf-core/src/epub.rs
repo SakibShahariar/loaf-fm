@@ -296,11 +296,24 @@ pub fn chapter_html(path: &Path) -> String {
 
 /// A picture's width as Qt reads it, 0 when it can't tell.
 pub fn image_width(file: &Path) -> u32 {
-    crate::native::ffi::image_dimensions(&file.to_string_lossy())
-        .split(|c: char| !c.is_ascii_digit())
-        .next()
-        .and_then(|w| w.parse().ok())
-        .unwrap_or(0)
+    let path = file.to_string_lossy();
+    for (program, prefix) in [("identify", Vec::<&str>::new()), ("magick", vec!["identify"])] {
+        let output = std::process::Command::new(program)
+            .args(prefix)
+            .args(["-format", "%w"])
+            .arg(path.as_ref())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .output();
+        if let Ok(output) = output {
+            if output.status.success() {
+                if let Ok(width) = String::from_utf8_lossy(&output.stdout).trim().parse::<u32>() {
+                    return width;
+                }
+            }
+        }
+    }
+    0
 }
 
 /// Rich text draws pictures at their own size, so wide ones get a width.
