@@ -287,6 +287,27 @@ fn build_ui(app: &adw::Application) {
     sidebar.set_selection_mode(gtk::SelectionMode::None);
     sidebar.set_width_request(190);
 
+    let sidebar_starred_button = gtk::Button::new();
+    {
+        let row = gtk::ListBoxRow::new();
+        let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        item.set_margin_top(7);
+        item.set_margin_bottom(7);
+        item.set_margin_start(10);
+        item.set_margin_end(10);
+        item.append(&gtk::Image::from_icon_name("starred-symbolic"));
+        let label = gtk::Label::new(Some("Starred"));
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        item.append(&label);
+        sidebar_starred_button.set_hexpand(true);
+        sidebar_starred_button.set_halign(gtk::Align::Fill);
+        sidebar_starred_button.set_child(Some(&item));
+        sidebar_starred_button.add_css_class("flat");
+        row.set_child(Some(&sidebar_starred_button));
+        sidebar.append(&row);
+    }
+
     let sidebar_recent_button = gtk::Button::new();
     {
         let row = gtk::ListBoxRow::new();
@@ -329,14 +350,6 @@ fn build_ui(app: &adw::Application) {
             }
         }
     }
-    for path in loaf_core::xdg::starred() {
-        if path.is_dir() && !places.iter().any(|(_, _, existing)| existing == &path) {
-            let title = path.file_name().map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_else(|| path.to_string_lossy().to_string());
-            places.push(("starred-symbolic".into(), title, path));
-        }
-    }
-
     for (icon, title, path) in places {
         if path.is_dir() {
             append_sidebar_place(&sidebar, &location, &icon, &title, &path);
@@ -492,6 +505,18 @@ fn build_ui(app: &adw::Application) {
     }
 
     let status = gtk::Label::new(None);
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        sidebar_starred_button.connect_clicked(move |_| {
+            let starred = PathBuf::from("starred://");
+            navigate(&nav, &starred, true);
+            entry.set_text("Starred");
+            populate_files(&list, &starred, &nav, &entry, &status_label);
+        });
+    }
     {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -3096,7 +3121,7 @@ fn parse_archive_location(location: &Path) -> Option<(PathBuf, String)> {
 }
 
 fn parent_location(path: &Path) -> Option<PathBuf> {
-    if path == Path::new("recent://") {
+    if path == Path::new("recent://") || path == Path::new("starred://") {
         return None;
     }
     if let Some((archive, member)) = parse_archive_location(path) {
@@ -3170,6 +3195,54 @@ fn show_archive_browse_password_dialog(
         }
     });
     dialog.present();
+}
+
+fn populate_starred(
+    list: &gtk::ListBox,
+    nav: &Rc<RefCell<Navigation>>,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let mut entries = Vec::new();
+    for path in loaf_core::xdg::starred() {
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else { continue };
+        let name = path.file_name().map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string_lossy().to_string());
+        let is_dir = metadata.is_dir();
+        let is_symlink = metadata.file_type().is_symlink();
+        let (icon, system_icon, category, thumbable) = listing::classify(&name, is_dir);
+        let modified = metadata.modified().ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+            .unwrap_or(0);
+        entries.push(listing::Entry {
+            name: name.clone(),
+            name_lower: name.to_lowercase(),
+            path: path.to_string_lossy().to_string(),
+            is_dir,
+            is_symlink,
+            is_hidden: name.starts_with('.'),
+            size: metadata.len(),
+            modified,
+            icon,
+            system_icon,
+            category,
+            thumbable,
+            detail: "Starred".into(),
+            display_name: name,
+        });
+    }
+    {
+        let mut state = nav.borrow_mut();
+        state.directory_monitor = None;
+        state.recursive_search_active = false;
+        state.trash_mode = false;
+        state.view.set_filter("");
+        state.view.set_entries(entries.clone());
+    }
+    render_files(list, entries.clone(), nav, location, status);
+    location.set_text("Starred");
+    status.set_text(&format!("{} starred item(s)", entries.len()));
 }
 
 fn populate_recent(
@@ -3468,6 +3541,10 @@ fn populate_files(
 ) {
     if directory == Path::new("recent://") {
         populate_recent(list, nav, location, status);
+        return;
+    }
+    if directory == Path::new("starred://") {
+        populate_starred(list, nav, location, status);
         return;
     }
     if let Some((archive_path, inner)) = parse_archive_location(directory) {
@@ -4999,7 +5076,7 @@ fn run_archive_compress(
         match receiver.try_recv() {
             Ok(Ok(())) => {
                 progress.close();
-                let refresh_path = if nav.borrow().current == Path::new("recent://") { PathBuf::from("recent://") } else { directory.clone() };
+                let refresh_path = if nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://") { PathBuf::from("recent://") } else { directory.clone() };
                 populate_files(&list, &refresh_path, &nav, &location, &status);
                 status.set_text(&format!("Created {}", archive_path.file_name().unwrap_or_default().to_string_lossy()));
                 gtk::glib::ControlFlow::Break
@@ -6522,7 +6599,7 @@ fn start_recursive_search(
         status.set_text("Enter a search term or choose a search filter");
         return;
     }
-    if root_override.is_none() && (nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://")) {
+    if root_override.is_none() && (nav.borrow().current.to_string_lossy().starts_with("archive://") || nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://")) {
         status.set_text("Search inside archives is not supported yet");
         return;
     }
