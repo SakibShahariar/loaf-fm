@@ -6331,7 +6331,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
         .transient_for(parent)
         .modal(true)
         .title("Properties")
-        .default_width(460)
+        .default_width(620)
         .build();
     dialog.add_button("Close", gtk::ResponseType::Close);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -6346,13 +6346,31 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     heading.set_xalign(0.0);
     heading.add_css_class("title-2");
     heading.set_wrap(true);
-    content.append(&heading);
+    overview_page.append(&heading);
+    let notebook = gtk::Notebook::new();
+    notebook.set_scrollable(true);
+    let page = |title: &str| {
+        let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        page.set_margin_top(14);
+        page.set_margin_bottom(14);
+        page.set_margin_start(14);
+        page.set_margin_end(14);
+        let tab = gtk::Label::new(Some(title));
+        notebook.append_page(&page, Some(&tab));
+        page
+    };
+    let overview_page = page("General");
+    let details_page = page("Details");
+    let permissions_page = page("Permissions");
+    let open_with_page = page("Open With");
+    let checksums_page = page("Checksums");
+    let storage_page = page("Storage");
     let details = gtk::Label::new(Some("Reading file information…"));
     details.set_xalign(0.0);
     details.set_selectable(true);
     details.set_wrap(true);
     details.set_valign(gtk::Align::Start);
-    content.append(&details);
+    details_page.append(&details);
     let open_with_button = gtk::Button::with_label("Open With…");
     let open_with_status = gtk::Label::new(None);
     open_with_status.set_xalign(0.0);
@@ -6360,8 +6378,8 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     open_with_status.add_css_class("dim-label");
     let is_openable = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir());
     open_with_button.set_visible(is_openable);
-    content.append(&open_with_button);
-    content.append(&open_with_status);
+    open_with_page.append(&open_with_button);
+    open_with_page.append(&open_with_status);
     {
         let parent = parent.clone();
         let path = path.to_path_buf();
@@ -6379,9 +6397,22 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let metadata = std::fs::symlink_metadata(path).ok();
     folder_size_button.set_visible(metadata.as_ref().is_some_and(|m| m.is_dir()));
     checksum_button.set_visible(metadata.as_ref().is_some_and(|m| m.is_file()));
-    content.append(&folder_size_button);
-    content.append(&checksum_button);
-    content.append(&extra_details);
+    storage_page.append(&folder_size_button);
+    let folder_size_result = gtk::Label::new(None);
+    folder_size_result.set_xalign(0.0);
+    folder_size_result.set_wrap(true);
+    storage_page.append(&folder_size_result);
+    let storage_note = gtk::Label::new(Some("Filesystem capacity and per-folder disk-usage breakdown are not yet available in this GTK port."));
+    storage_note.set_xalign(0.0);
+    storage_note.set_wrap(true);
+    storage_note.add_css_class("dim-label");
+    storage_page.append(&storage_note);
+    checksums_page.append(&checksum_button);
+    let checksum_result = gtk::Label::new(None);
+    checksum_result.set_xalign(0.0);
+    checksum_result.set_selectable(true);
+    checksum_result.set_wrap(true);
+    checksums_page.append(&checksum_result);
     let checksum_values: Rc<RefCell<Option<(String, String)>>> = Rc::new(RefCell::new(None));
     let verification_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let verification_entry = gtk::Entry::new();
@@ -6392,14 +6423,14 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     verification_row.append(&verification_entry);
     verification_row.append(&verification_result);
     verification_row.set_visible(false);
-    content.append(&verification_row);
+    checksums_page.append(&verification_row);
     let checksum_copy_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let copy_md5_button = gtk::Button::with_label("Copy MD5");
     let copy_sha256_button = gtk::Button::with_label("Copy SHA-256");
     checksum_copy_row.append(&copy_md5_button);
     checksum_copy_row.append(&copy_sha256_button);
     checksum_copy_row.set_visible(false);
-    content.append(&checksum_copy_row);
+    checksums_page.append(&checksum_copy_row);
     {
         let values = checksum_values.clone();
         copy_md5_button.connect_clicked(move |_| {
@@ -6484,11 +6515,11 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
         let permission_status = gtk::Label::new(None);
         permission_status.set_xalign(0.0);
         permission_status.set_wrap(true);
-        content.append(&permission_grid);
-        content.append(&recursive_permissions);
-        content.append(&apply_permissions_button);
+        permissions_page.append(&permission_grid);
+        permissions_page.append(&recursive_permissions);
+        permissions_page.append(&apply_permissions_button);
         permission_status.set_visible(can_change_permissions);
-        content.append(&permission_status);
+        permissions_page.append(&permission_status);
         {
             let path = path.to_path_buf();
             let checks = permission_checks.clone();
@@ -6537,7 +6568,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     }
     {
         let path = path.to_path_buf();
-        let output = extra_details.clone();
+        let output = folder_size_result.clone();
         folder_size_button.connect_clicked(move |button| {
             button.set_sensitive(false);
             output.set_text("Calculating folder size…");
@@ -6574,7 +6605,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     }
     {
         let path = path.to_path_buf();
-        let output = extra_details.clone();
+        let output = checksum_result.clone();
         let values = checksum_values.clone();
         let verification_row = verification_row.clone();
         let checksum_copy_row = checksum_copy_row.clone();
@@ -6616,6 +6647,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
             });
         });
     }
+    content.append(&notebook);
     dialog.content_area().append(&content);
     dialog.connect_response(|dialog, _| dialog.close());
     dialog.present();
