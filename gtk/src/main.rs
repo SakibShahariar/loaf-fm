@@ -718,19 +718,29 @@ fn build_ui(app: &adw::Application) {
         let entry = location.clone();
         let status_label = status.clone();
         bookmark_current.connect_clicked(move |_| {
-            let path = nav.borrow().current.clone();
+            let (path, virtual_view) = {
+                let state = nav.borrow();
+                (state.current.clone(), state.trash_mode
+                    || state.current.to_string_lossy().starts_with("archive://"))
+            };
+            if virtual_view || !path.is_dir() {
+                status_label.set_text("Only real folders can be bookmarked");
+                return;
+            }
+            let already = (0..side.observe_children().n_items()).any(|i| {
+                side.row_at_index(i as i32)
+                    .and_then(|row| row.tooltip_text())
+                    .is_some_and(|value| value.as_str() == path.to_string_lossy().as_ref())
+            });
+            if already {
+                status_label.set_text("This folder is already in the sidebar");
+                return;
+            }
             match loaf_core::xdg::add_bookmark(&path) {
                 Ok(()) => {
-                    let already = (0..side.observe_children().n_items()).any(|i| {
-                        side.row_at_index(i as i32)
-                            .and_then(|row| row.tooltip_text())
-                            .is_some_and(|value| value.as_str() == path.to_string_lossy().as_ref())
-                    });
-                    if !already {
-                        let title = path.file_name().map(|name| name.to_string_lossy().to_string())
-                            .unwrap_or_else(|| path.to_string_lossy().to_string());
-                        append_sidebar_place(&side, &entry, "folder-symbolic", &title, &path, true);
-                    }
+                    let title = path.file_name().map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_else(|| path.to_string_lossy().to_string());
+                    append_sidebar_place(&side, &entry, "folder-symbolic", &title, &path, true);
                     status_label.set_text("Folder bookmarked");
                 }
                 Err(error) => status_label.set_text(&format!("Could not bookmark folder: {error}")),
@@ -743,7 +753,15 @@ fn build_ui(app: &adw::Application) {
         let entry = location.clone();
         let status_label = status.clone();
         star_current.connect_clicked(move |_| {
-            let path = nav.borrow().current.clone();
+            let (path, virtual_view) = {
+                let state = nav.borrow();
+                (state.current.clone(), state.trash_mode
+                    || state.current.to_string_lossy().starts_with("archive://"))
+            };
+            if virtual_view || !path.is_dir() {
+                status_label.set_text("Only real folders can be starred");
+                return;
+            }
             let starred = loaf_core::xdg::starred().iter().any(|item| item == &path);
             match loaf_core::xdg::set_starred(&path, !starred) {
                 Ok(()) => {
