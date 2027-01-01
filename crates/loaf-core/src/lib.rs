@@ -40,3 +40,9 @@ pub mod view_state;
 
 #[path = "../../../src/markdown.rs"]
 pub mod markdown;
+
+#[path = "src/zip.rs"]
+pub mod zip;
+
+#[path = "src/epub.rs"]
+pub mod epub;
