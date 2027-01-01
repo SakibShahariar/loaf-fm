@@ -8,7 +8,7 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 
 | Qt area | GTK status | Remaining parity work |
 |---|---|---|
-| `qml/FilePane.qml`, `src/pane.rs` | Partial | Match all view modes, density/zoom levels, grouping, headers, selection semantics, navigation history, path completion, and per-folder view preferences. |
+| `qml/FilePane.qml`, `src/pane.rs` | Partial | Shared 50–800% zoom across panes/tabs and grid/list exist; match all view modes, density/zoom semantics, grouping, headers, selection semantics, navigation history, path completion, and per-folder view preferences. |
 | Tabs and split panes in `qml/main.qml` | Partial | Compare tab lifecycle, reorder, restore, split-pane history, active-pane focus, pane-specific actions, and persistence against Qt. |
 | `src/listing.rs` | Partial | Shared scan/sort/filter is reused; complete incremental updates, grouping, date buckets, hidden/backup handling, thumbnail policy, and all sort keys. |
 | Sidebar in `qml/Sidebar.qml` | Partial | Recent, XDG places, bookmarks, Starred, and Trash have a basic surface; still need custom tabs, sections, devices, network, collapse/reorder/edit, drag/drop, and full sidebar settings. |
