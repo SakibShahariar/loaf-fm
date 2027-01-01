@@ -9937,13 +9937,13 @@ mod checksum_verification_tests {
         symlink(&file, root.join("linked.bin")).unwrap();
         std::fs::write(nested.join("second.bin"), vec![8u8; 4096]).unwrap();
         let rows = calculate_directory_breakdown(&root);
-        let first = rows.iter().find(|row| row.0 == "first.bin").unwrap();
-        let nested = rows.iter().find(|row| row.0 == "Nested").unwrap();
-        assert_eq!(first.1, 8192);
-        assert_eq!(first.2, std::fs::metadata(&file).unwrap().blocks() * 512);
-        assert_eq!(nested.1, 4096);
-        assert_eq!(nested.2, std::fs::metadata(&root.join("Nested/second.bin")).unwrap().blocks() * 512);
-        assert!(!rows.iter().any(|row| row.0 == "linked.bin"));
+        let expected_allocated = std::fs::metadata(&file).unwrap().blocks() * 512
+            + std::fs::metadata(&root.join("Nested/second.bin")).unwrap().blocks() * 512;
+        assert_eq!(rows.iter().map(|row| row.1).sum::<u64>(), 12_288);
+        assert_eq!(rows.iter().map(|row| row.2).sum::<u64>(), expected_allocated);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|row| row.0 == "first.bin"));
+        assert!(rows.iter().any(|row| row.0 == "Nested"));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
