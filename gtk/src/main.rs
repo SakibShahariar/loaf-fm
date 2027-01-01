@@ -3088,6 +3088,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
 
     let extension = listing::extension(name);
     let is_pdf = extension == "pdf";
+    let is_epub = extension == "epub";
     let is_office = is_office_preview_extension(&extension);
     let is_markdown = matches!(extension.as_str(), "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "rmd" | "qmd");
     let is_gif = extension == "gif";
@@ -3095,6 +3096,8 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     let is_video = !is_audio && !is_gif && listing::is_video_file(path);
     if is_pdf {
         append_pdf_preview(&body, path);
+    } else if is_epub {
+        append_epub_preview(&body, path);
     } else if is_office {
         append_office_preview(&body, path);
     } else if is_markdown {
@@ -3482,6 +3485,247 @@ fn append_markdown_preview(body: &gtk::Box, path: &Path, source: &str) {
         .child(&content)
         .build();
     body.append(&scroll);
+}
+
+fn escape_pango_text(value: &str) -> String {
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn epub_html_to_pango(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() + 64);
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0usize;
+    while cursor < html.len() {
+        let Some(relative) = html[cursor..].find('<') else {
+            out.push_str(&escape_pango_text(&html[cursor..]));
+            break;
+        };
+        let start = cursor + relative;
+        out.push_str(&escape_pango_text(&html[cursor..start]));
+        let Some(end_rel) = html[start..].find('>') else {
+            out.push_str(&escape_pango_text(&html[start..]));
+            break;
+        };
+        let end = start + end_rel + 1;
+        let raw = html[start + 1..end - 1].trim();
+        let closing = raw.starts_with('/');
+        let tag = raw.trim_start_matches('/').split(|ch: char| ch.is_whitespace() || ch == '/' ).next().unwrap_or("").to_ascii_lowercase();
+        let replacement = match (tag.as_str(), closing) {
+            ("br" | "hr", _) => "\n",
+            ("p" | "div" | "section" | "article" | "blockquote", true) => "\n\n",
+            ("p" | "div" | "section" | "article" | "blockquote", false) => "\n",
+            ("h1", false) => "<span size=\"xx-large\" weight=\"bold\">",
+            ("h1", true) => "</span>\n\n",
+            ("h2", false) => "<span size=\"x-large\" weight=\"bold\">",
+            ("h2", true) => "</span>\n\n",
+            ("h3" | "h4" | "h5" | "h6", false) => "<span size=\"large\" weight=\"bold\">",
+            ("h3" | "h4" | "h5" | "h6", true) => "</span>\n",
+            ("b" | "strong", false) => "<b>",
+            ("b" | "strong", true) => "</b>",
+            ("i" | "em", false) => "<i>",
+            ("i" | "em", true) => "</i>",
+            ("u" | "ins", false) => "<u>",
+            ("u" | "ins", true) => "</u>",
+            ("s" | "del" | "strike", false) => "<s>",
+            ("s" | "del" | "strike", true) => "</s>",
+            ("code" | "kbd" | "samp", false) => "<tt>",
+            ("code" | "kbd" | "samp", true) => "</tt>",
+            ("pre", false) => "<tt>",
+            ("pre", true) => "</tt>\n",
+            ("li", false) => "• ",
+            ("li", true) => "\n",
+            ("ul" | "ol", true) => "\n",
+            ("a", false) => "<u>",
+            ("a", true) => "</u>",
+            ("img", _) => {
+                let alt = epub_html_attribute(raw, "alt").unwrap_or_else(|| "Image".into());
+                out.push_str(&format!(" [ {} ] ", escape_pango_text(&alt)));
+                cursor = end;
+                continue;
+            }
+            _ => "",
+        };
+        out.push_str(replacement);
+        cursor = end;
+    }
+    out.replace("&amp;nbsp;", " ")
+        .replace("&amp;mdash;", "—")
+        .replace("&amp;ndash;", "–")
+        .replace("&amp;hellip;", "…")
+        .replace("&amp;ldquo;", "“")
+        .replace("&amp;rdquo;", "”")
+        .replace("&amp;lsquo;", "‘")
+        .replace("&amp;rsquo;", "’")
+        .replace("&amp;copy;", "©")
+        .replace("&amp;reg;", "®")
+        .replace("&amp;trade;", "™")
+        .replace("&amp;#39;", "'")
+        .replace("&amp;quot;", "\"")
+}
+
+fn epub_html_attribute(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = name.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find(&needle) {
+        let at = from + found;
+        let before_ok = at == 0 || lower.as_bytes()[at - 1].is_ascii_whitespace();
+        let rest = tag[at + needle.len()..].trim_start();
+        if before_ok && rest.starts_with('=') {
+            let value = rest[1..].trim_start();
+            let quote = value.chars().next()?;
+            if quote == '"' || quote == '\'' {
+                let end = value[1..].find(quote)?;
+                return Some(value[1..1 + end].to_string());
+            }
+        }
+        from = at + needle.len();
+    }
+    None
+}
+
+fn append_epub_chapter(content: &gtk::Box, heading: &gtk::Label, chapter: loaf_core::epub::Chapter) {
+    heading.set_text(if chapter.title.is_empty() { "Untitled chapter" } else { &chapter.title });
+    while let Some(child) = content.first_child() {
+        content.remove(&child);
+    }
+    let status = gtk::Label::new(Some("Loading chapter…"));
+    status.add_css_class("dim-label");
+    status.set_halign(gtk::Align::Start);
+    content.append(&status);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let path = PathBuf::from(chapter.path);
+    std::thread::spawn(move || {
+        let html = loaf_core::epub::chapter_html(&path);
+        let _ = sender.send((html, path));
+    });
+    let content = content.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        match receiver.try_recv() {
+            Ok((html, path)) => {
+                content.remove(&status);
+                let markup = epub_html_to_pango(&html);
+                let label = gtk::Label::new(None);
+                label.set_markup(&markup);
+                label.set_xalign(0.0);
+                label.set_yalign(0.0);
+                label.set_wrap(true);
+                label.set_selectable(true);
+                label.set_hexpand(true);
+                label.set_margin_top(12);
+                label.set_margin_bottom(24);
+                label.set_margin_start(18);
+                label.set_margin_end(18);
+                let scroll = gtk::ScrolledWindow::builder()
+                    .hexpand(true)
+                    .vexpand(true)
+                    .child(&label)
+                    .build();
+                scroll.set_tooltip_text(Some(&format!("Chapter source: {}", path.display())));
+                content.append(&scroll);
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Could not read this EPUB chapter");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn append_epub_preview(body: &gtk::Box, path: &Path) {
+    let status = gtk::Label::new(Some("Opening EPUB book…"));
+    status.add_css_class("dim-label");
+    body.append(&status);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let book_path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = sender.send(loaf_core::epub::open(&book_path));
+    });
+    let body = body.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+        match receiver.try_recv() {
+            Ok(book) => {
+                body.remove(&status);
+                if !book.ok {
+                    append_quick_look_fallback(
+                        &body,
+                        path,
+                        if book.error.is_empty() { "This EPUB could not be opened" } else { &book.error },
+                    );
+                    return gtk::glib::ControlFlow::Break;
+                }
+                let header = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                let title = gtk::Label::new(Some(if book.title.is_empty() { "Untitled book" } else { &book.title }));
+                title.add_css_class("title-2");
+                title.set_xalign(0.0);
+                title.set_wrap(true);
+                let author = gtk::Label::new(Some(&book.author));
+                author.add_css_class("dim-label");
+                author.set_xalign(0.0);
+                author.set_visible(!book.author.is_empty());
+                header.append(&title);
+                header.append(&author);
+                body.append(&header);
+
+                let chapter_heading = gtk::Label::new(Some("Choose a chapter"));
+                chapter_heading.add_css_class("title-3");
+                chapter_heading.set_xalign(0.0);
+                body.append(&chapter_heading);
+                let chapter_list = gtk::ListBox::new();
+                chapter_list.set_selection_mode(gtk::SelectionMode::Single);
+                chapter_list.add_css_class("boxed-list");
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                content.set_hexpand(true);
+                content.set_vexpand(true);
+                let scroll = gtk::ScrolledWindow::builder()
+                    .min_content_width(170)
+                    .max_content_width(230)
+                    .child(&chapter_list)
+                    .build();
+                let split = gtk::Paned::new(gtk::Orientation::Horizontal);
+                split.set_start_child(Some(&scroll));
+                split.set_end_child(Some(&content));
+                split.set_position(205);
+                split.set_resize_start_child(false);
+                split.set_shrink_start_child(false);
+                split.set_vexpand(true);
+                body.append(&split);
+
+                let chapters = Rc::new(book.chapters);
+                for (index, chapter) in chapters.iter().enumerate() {
+                    let label = if chapter.title.is_empty() {
+                        format!("Chapter {}", index + 1)
+                    } else {
+                        chapter.title.clone()
+                    };
+                    let button = gtk::Button::with_label(&label);
+                    button.set_halign(gtk::Align::Fill);
+                    button.set_hexpand(true);
+                    button.add_css_class("flat");
+                    let row = gtk::ListBoxRow::new();
+                    row.set_child(Some(&button));
+                    chapter_list.append(&row);
+                    let content = content.clone();
+                    let heading = chapter_heading.clone();
+                    let chapter = chapter.clone();
+                    button.connect_clicked(move |_| {
+                        append_epub_chapter(&content, &heading, chapter.clone());
+                    });
+                }
+                if let Some(first) = chapters.first() {
+                    append_epub_chapter(&content, &chapter_heading, first.clone());
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("EPUB reader stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn is_office_preview_extension(extension: &str) -> bool {
