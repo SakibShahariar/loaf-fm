@@ -5824,6 +5824,47 @@ fn calculate_directory_size(root: &Path) -> (u64, u64, u64, u64) {
     (bytes, files, directories, errors)
 }
 
+#[cfg(unix)]
+fn calculate_directory_allocated_size(root: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let root_device = match std::fs::symlink_metadata(root) {
+        Ok(metadata) => metadata.dev(),
+        Err(_) => return 0,
+    };
+    let mut stack = vec![root.to_path_buf()];
+    let mut seen = std::collections::HashSet::new();
+    let mut allocated = 0u64;
+    while let Some(directory) = stack.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let metadata = match std::fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(_) => continue,
+            };
+            if metadata.file_type().is_symlink() || metadata.dev() != root_device {
+                continue;
+            }
+            if metadata.is_dir() {
+                stack.push(path);
+            } else if metadata.is_file()
+                && (metadata.nlink() <= 1 || seen.insert((metadata.dev(), metadata.ino())))
+            {
+                allocated = allocated.saturating_add(metadata.blocks().saturating_mul(512));
+            }
+        }
+    }
+    allocated
+}
+
+#[cfg(not(unix))]
+fn calculate_directory_allocated_size(root: &Path) -> u64 {
+    calculate_directory_size(root).0
+}
+
 fn checksum_matches(expected: &str, md5: &str, sha256: &str) -> bool {
     let expected = expected.trim();
     !expected.is_empty()
@@ -6799,25 +6840,27 @@ fn show_properties_dialog(
             let (sender, receiver) = std::sync::mpsc::channel();
             let path = path.clone();
             std::thread::spawn(move || {
-                let _ = sender.send(calculate_directory_size(&path));
+                let logical = calculate_directory_size(&path);
+                let allocated = calculate_directory_allocated_size(&path);
+                let _ = sender.send((logical, allocated));
             });
             let output = output.clone();
             let overview_output = overview_output.clone();
             let button = button.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 match receiver.try_recv() {
-                    Ok((bytes, files, directories, errors)) => {
+                    Ok(((bytes, files, directories, errors), allocated)) => {
                         let mut text = format!(
-                            "Folder contents: {} in {} file(s) and {} subfolder(s)",
-                            format_size(bytes), files, directories
+                            "Logical size: {} · Allocated on disk: {} · {} file(s) · {} subfolder(s)",
+                            format_size(bytes), format_size(allocated), files, directories
                         );
                         if errors > 0 {
                             text.push_str(&format!("\nCould not inspect {errors} item(s)"));
                         }
                         output.set_text(&text);
                         overview_output.set_text(&format!(
-                            "Total size: {} · {} file(s) · {} subfolder(s)",
-                            format_size(bytes), files, directories
+                            "Total size: {} logical · {} allocated · {} file(s) · {} subfolder(s)",
+                            format_size(bytes), format_size(allocated), files, directories
                         ));
                         button.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
