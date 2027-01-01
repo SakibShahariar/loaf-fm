@@ -1,4 +1,5 @@
 mod disk_usage;
+mod phosphor;
 
 use adw::prelude::*;
 use gtk::gio::prelude::InputStreamExt;
@@ -121,6 +122,7 @@ static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
 fn main() {
+    let _registered_phosphor_fonts = phosphor::register_fonts();
     let app = adw::Application::builder()
         .application_id("io.github.sakibshahariar.LoafGtk")
         .build();
