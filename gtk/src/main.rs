@@ -2599,8 +2599,8 @@ fn build_ui(app: &adw::Application) {
         let parent = window.downgrade();
         paste_button.connect_clicked(move |_| {
             if let Some(parent) = parent.upgrade() {
-                paste_clipboard_into(&parent, &clipboard, &nav, &list, &entry, &status_label,
-                    &secondary, &secondary_list, &secondary_entry, &secondary_status_label, false);
+                paste_clipboard_into(parent.upcast_ref(), &clipboard, &nav, &list, &entry, &status_label,
+                    &secondary, &secondary_list, &secondary_entry, &secondary_status_label);
             }
         });
     }
@@ -2633,8 +2633,8 @@ fn build_ui(app: &adw::Application) {
         let parent = window.downgrade();
         secondary_paste.connect_clicked(move |_| {
             if let Some(parent) = parent.upgrade() {
-                paste_clipboard_into(&parent, &clipboard, &secondary, &secondary_list, &secondary_entry,
-                    &secondary_status_label, &nav, &list, &entry, &status_label, true);
+                paste_clipboard_into(parent.upcast_ref(), &clipboard, &secondary, &secondary_list, &secondary_entry,
+                    &secondary_status_label, &nav, &list, &entry, &status_label);
             }
         });
     }
