@@ -8839,8 +8839,8 @@ mod checksum_verification_tests {
     fn accepts_md5_and_sha256_case_insensitively() {
         assert!(checksum_matches("900150983cd24fb0d6963f7d28e17f72",
             "900150983cd24fb0d6963f7d28e17f72", "ba7816bf8f01cfea"));
-        assert!(checksum_matches(" BA7816BF8F01CFEA ",
-            "900150983cd24fb0d6963f7d28e17f72", "ba7816bf8f01cfea"));
+        assert!(checksum_matches(" BA7816BF8F01CFEA140DE5DAE2223B00361A396177A9CB410FF61F20015AD ",
+            "900150983cd24fb0d6963f7d28e17f72", "ba7816bf8f01cfea140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     }
 
     #[test]
