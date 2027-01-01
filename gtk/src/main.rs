@@ -3041,7 +3041,7 @@ fn start_transfer_with_progress(
         let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(total) = total_bytes {
             if total > 0 {
-                progress_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
+                progress_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 0.99));
                 progress_bar.set_text(Some(&format!(
                     "{} / {}",
                     format_size(done.min(total)),
@@ -3263,7 +3263,7 @@ fn transfer_between_panes(
         let done = bytes_done.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(total) = total_bytes {
             if total > 0 {
-                progress_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
+                progress_bar.set_fraction((done as f64 / total as f64).clamp(0.0, 0.99));
                 progress_bar.set_text(Some(&format!(
                     "{} / {}",
                     format_size(done.min(total)),
