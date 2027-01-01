@@ -11081,6 +11081,17 @@ mod tests {
     }
 
     #[test]
+    fn office_preview_extension_coverage_matches_common_formats() {
+        for extension in ["docx", "odt", "rtf", "pptx", "odp", "xlsx", "ods"] {
+            assert!(is_office_preview_extension(extension), "missing {extension}");
+        }
+        for extension in ["pdf", "epub", "mp3", "rs", "unknown"] {
+            assert!(!is_office_preview_extension(extension), "unexpected {extension}");
+        }
+    }
+
+
+    #[test]
     fn sunburst_hit_testing_uses_chart_angles_and_ignores_hole() {
         let values = vec![
             ("top".to_string(), 50),
