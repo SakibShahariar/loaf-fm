@@ -6382,22 +6382,25 @@ fn parse_phosphor_icon_spec(spec: &str) -> Option<(char, String, String)> {
     Some((phosphor::codepoint(name)?, font.to_string(), color.to_string()))
 }
 
-fn phosphor_icon_label(spec: &str, pixels: i32) -> Option<gtk::Label> {
+fn phosphor_icon_markup(spec: &str, pixels: i32) -> Option<String> {
     let (glyph, family, color) = parse_phosphor_icon_spec(spec)?;
     let value: serde_json::Value = serde_json::from_str(spec).ok()?;
     let weight = value["weight"].as_str().unwrap_or("regular");
     let size = pixels.max(8) * gtk::pango::SCALE;
     let color_attr = if color.is_empty() { String::new() } else { format!(" foreground=\"{color}\"") };
-    let markup = if weight == "duotone" && !matches!(value["name"].as_str()?, "plus" | "minus" | "x") {
+    Some(if weight == "duotone" && !matches!(value["name"].as_str()?, "plus" | "minus" | "x") {
         let overlay = char::from_u32(glyph as u32 + 1)?;
         format!(
             "<span font_family=\"{family}\"{color_attr} foreground_alpha=\"32768\" size=\"{size}\">{glyph}</span><span font_family=\"{family}\"{color_attr} size=\"{size}\">{overlay}</span>"
         )
     } else {
         format!("<span font_family=\"{family}\"{color_attr} size=\"{size}\">{glyph}</span>")
-    };
+    })
+}
+
+fn phosphor_icon_label(spec: &str, pixels: i32) -> Option<gtk::Label> {
     let label = gtk::Label::new(None);
-    label.set_markup(&markup);
+    label.set_markup(&phosphor_icon_markup(spec, pixels)?);
     label.set_halign(gtk::Align::Center);
     label.set_valign(gtk::Align::Center);
     label.set_tooltip_text(Some("Custom Phosphor glyph"));
@@ -11143,6 +11146,21 @@ mod checksum_verification_tests {
         assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"house","color":"blue","weight":"regular"}"##).is_none());
         assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"not-a-glyph","color":"#5e5ce6","weight":"regular"}"##).is_none());
         assert!(parse_phosphor_icon_spec(r##"{"kind":"theme","name":"house"}"##).is_none());
+    }
+
+    #[test]
+    fn phosphor_markup_matches_qt_duotone_overlay_and_plain_glyph_rules() {
+        let regular = r##"{"kind":"glyph","name":"house","weight":"regular","color":""}"##;
+        let duo = r##"{"kind":"glyph","name":"house","weight":"duotone","color":"#abcdef"}"##;
+        let plain = r##"{"kind":"glyph","name":"plus","weight":"duotone","color":""}"##;
+        let regular_markup = phosphor_icon_markup(regular, 24).unwrap();
+        let duo_markup = phosphor_icon_markup(duo, 24).unwrap();
+        let plain_markup = phosphor_icon_markup(plain, 24).unwrap();
+        assert!(!regular_markup.contains("foreground_alpha"));
+        assert!(duo_markup.contains("foreground_alpha=\"32768\""));
+        assert!(duo_markup.contains("#abcdef"));
+        assert!(!plain_markup.contains("foreground_alpha"));
+        assert!(phosphor_icon_markup(regular, 1).unwrap().contains("size=\"8192\""));
     }
 
     #[test]
