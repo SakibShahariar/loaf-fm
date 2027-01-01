@@ -6336,6 +6336,9 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     dialog.add_button("Close", gtk::ResponseType::Close);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
     content.set_margin_top(16);
+    let metadata = std::fs::symlink_metadata(path).ok();
+    let is_file = metadata.as_ref().is_some_and(|value| value.is_file());
+    let is_dir = metadata.as_ref().is_some_and(|value| value.is_dir());
     content.set_margin_bottom(16);
     content.set_margin_start(18);
     content.set_margin_end(18);
@@ -6347,24 +6350,31 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     heading.add_css_class("title-2");
     heading.set_wrap(true);
     overview_page.append(&heading);
+    let overview_note = gtk::Label::new(Some("Basic file information is shown in Details. Use the tabs to inspect permissions, choose an application, verify checksums, or inspect storage."));
+    overview_note.set_xalign(0.0);
+    overview_note.set_wrap(true);
+    overview_note.add_css_class("dim-label");
+    overview_page.append(&overview_note);
     let notebook = gtk::Notebook::new();
     notebook.set_scrollable(true);
-    let page = |title: &str| {
+    let page = |title: &str, visible: bool| {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
         page.set_margin_top(14);
         page.set_margin_bottom(14);
         page.set_margin_start(14);
         page.set_margin_end(14);
-        let tab = gtk::Label::new(Some(title));
-        notebook.append_page(&page, Some(&tab));
+        if visible {
+            let tab = gtk::Label::new(Some(title));
+            notebook.append_page(&page, Some(&tab));
+        }
         page
     };
-    let overview_page = page("General");
-    let details_page = page("Details");
-    let permissions_page = page("Permissions");
-    let open_with_page = page("Open With");
-    let checksums_page = page("Checksums");
-    let storage_page = page("Storage");
+    let overview_page = page("Overview", true);
+    let storage_page = page("Storage", true);
+    let details_page = page("Details", is_file);
+    let permissions_page = page("Permissions", true);
+    let open_with_page = page("Open With", is_file || is_dir);
+    let checksums_page = page("Checksums", is_file);
     let details = gtk::Label::new(Some("Reading file information…"));
     details.set_xalign(0.0);
     details.set_selectable(true);
@@ -6376,7 +6386,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     open_with_status.set_xalign(0.0);
     open_with_status.set_wrap(true);
     open_with_status.add_css_class("dim-label");
-    let is_openable = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir());
+    let is_openable = is_file || is_dir;
     open_with_button.set_visible(is_openable);
     open_with_page.append(&open_with_button);
     open_with_page.append(&open_with_status);
@@ -6390,13 +6400,8 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     }
     let folder_size_button = gtk::Button::with_label("Calculate Folder Size");
     let checksum_button = gtk::Button::with_label("Calculate MD5 and SHA-256");
-    let extra_details = gtk::Label::new(None);
-    extra_details.set_xalign(0.0);
-    extra_details.set_selectable(true);
-    extra_details.set_wrap(true);
-    let metadata = std::fs::symlink_metadata(path).ok();
-    folder_size_button.set_visible(metadata.as_ref().is_some_and(|m| m.is_dir()));
-    checksum_button.set_visible(metadata.as_ref().is_some_and(|m| m.is_file()));
+    folder_size_button.set_visible(is_dir);
+    checksum_button.set_visible(is_file);
     storage_page.append(&folder_size_button);
     let folder_size_result = gtk::Label::new(None);
     folder_size_result.set_xalign(0.0);
@@ -6509,7 +6514,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
         let recursive_permissions = gtk::CheckButton::with_label("Apply to everything inside");
         let can_change_permissions = metadata.as_ref().is_some_and(|value| !value.file_type().is_symlink());
         permission_grid.set_visible(can_change_permissions);
-        recursive_permissions.set_visible(can_change_permissions && metadata.as_ref().is_some_and(|value| value.is_dir()));
+        recursive_permissions.set_visible(can_change_permissions && is_dir);
         let apply_permissions_button = gtk::Button::with_label("Apply Permissions");
         apply_permissions_button.set_visible(can_change_permissions);
         let permission_status = gtk::Label::new(None);
