@@ -7074,12 +7074,16 @@ fn show_properties_dialog(
             show_rename_dialog(&parent, &path, &nav, &list, &location, &status);
         });
     }
+    let details_content = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let details = gtk::Label::new(Some("Reading file information…"));
     details.set_xalign(0.0);
     details.set_selectable(true);
     details.set_wrap(true);
     details.set_valign(gtk::Align::Start);
-    details_page.append(&details);
+    let details_groups = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    details_content.append(&details);
+    details_content.append(&details_groups);
+    details_page.append(&details_content);
     let open_with_button = gtk::Button::with_label("Open With…");
     let open_with_status = gtk::Label::new(None);
     open_with_status.set_xalign(0.0);
@@ -7508,7 +7512,7 @@ fn show_properties_dialog(
 
     let path = path.to_path_buf();
     let (content_type, _) = gtk::gio::content_type_guess(Some(&path), None);
-    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    let (sender, receiver) = std::sync::mpsc::channel::<(String, Vec<(String, Vec<(String, String)>)>)>();
     std::thread::spawn(move || {
         let media_metadata = collect_media_metadata(&path);
         let text = match std::fs::symlink_metadata(&path) {
@@ -7571,28 +7575,59 @@ fn show_properties_dialog(
                         Err(error) => lines.push(format!("Link target: unavailable ({error})")),
                     }
                 }
-                for (category, rows) in &media_metadata {
-                    lines.push(String::new());
-                    lines.push(category.to_string());
-                    for (label, value) in rows {
-                        lines.push(format!("{label}: {value}"));
-                    }
-                }
-                if media_metadata.is_empty() {
-                    lines.push(String::new());
-                    lines.push("No additional media or document metadata was found.".into());
-                }
                 lines.join("\n")
             }
             Err(error) => format!("Could not read file information: {error}"),
         };
-        let _ = sender.send(text);
+        let _ = sender.send((text, media_metadata));
     });
     let details = details.clone();
+    let details_groups = details_groups.clone();
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
         match receiver.try_recv() {
-            Ok(text) => {
+            Ok((text, metadata_groups)) => {
                 details.set_text(&text);
+                while let Some(child) = details_groups.first_child() {
+                    details_groups.remove(&child);
+                }
+                if metadata_groups.is_empty() {
+                    let empty = gtk::Label::new(Some("No additional media or document metadata was found."));
+                    empty.set_xalign(0.0);
+                    empty.set_wrap(true);
+                    empty.add_css_class("dim-label");
+                    details_groups.append(&empty);
+                } else {
+                    for (category, rows) in metadata_groups {
+                        let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                        let title = gtk::Label::new(Some(&category));
+                        title.set_xalign(0.0);
+                        title.add_css_class("heading");
+                        section.append(&title);
+                        let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                        card.add_css_class("card");
+                        for (label_text, value_text) in rows {
+                            let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                            row.set_margin_top(7);
+                            row.set_margin_bottom(7);
+                            row.set_margin_start(10);
+                            row.set_margin_end(10);
+                            let label = gtk::Label::new(Some(&label_text));
+                            label.set_width_chars(18);
+                            label.set_xalign(0.0);
+                            label.add_css_class("dim-label");
+                            let value = gtk::Label::new(Some(&value_text));
+                            value.set_hexpand(true);
+                            value.set_xalign(0.0);
+                            value.set_wrap(true);
+                            value.set_selectable(true);
+                            row.append(&label);
+                            row.append(&value);
+                            card.append(&row);
+                        }
+                        section.append(&card);
+                        details_groups.append(&section);
+                    }
+                }
                 gtk::glib::ControlFlow::Break
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
