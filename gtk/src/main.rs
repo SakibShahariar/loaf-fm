@@ -2968,13 +2968,34 @@ fn show_create_folder_dialog(
             } else {
                 let directory = nav.borrow().current.clone();
                 let destination = directory.join(name);
-                match std::fs::create_dir(&destination) {
-                    Ok(()) => {
-                        populate_files(&list, &directory, &nav, &location, &status);
-                        status.set_text(&format!("Created folder “{name}”"));
+                let folder_name = name.to_string();
+                let (sender, receiver) = std::sync::mpsc::channel();
+                status.set_text("Creating folder…");
+                std::thread::spawn(move || {
+                    let _ = sender.send(std::fs::create_dir(&destination));
+                });
+                let nav = nav.clone();
+                let list = list.clone();
+                let location = location.clone();
+                let status = status.clone();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(())) => {
+                            populate_files(&list, &directory, &nav, &location, &status);
+                            status.set_text(&format!("Created folder “{folder_name}”"));
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => {
+                            status.set_text(&format!("Could not create folder: {error}"));
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            status.set_text("Folder creation stopped unexpectedly");
+                            gtk::glib::ControlFlow::Break
+                        }
                     }
-                    Err(error) => status.set_text(&format!("Could not create folder: {error}")),
-                }
+                });
             }
         }
         dialog.close();
