@@ -5935,16 +5935,18 @@ fn move_custom_icon_mapping(from: &Path, to: &Path) -> Result<(), String> {
     let from = from.to_string_lossy().into_owned();
     let to = to.to_string_lossy().into_owned();
     let prefix = format!("{}/", from.trim_end_matches('/'));
-    let moved: Vec<(String, String)> = icons.iter()
-        .filter(|(key, _)| **key == from || key.starts_with(&prefix))
+    let moved: Vec<(String, String, String)> = icons.iter()
+        .filter(|(key, _)| key.as_str() == from || key.starts_with(&prefix))
         .map(|(key, icon)| {
             let suffix = key.strip_prefix(&from).unwrap_or("");
             (key.clone(), format!("{to}{suffix}"), icon.clone())
         })
-        .map(|(old, new, icon)| { icons.remove(&old); (new, icon) })
         .collect();
     if moved.is_empty() { return Ok(()); }
-    for (key, icon) in moved { icons.insert(key, icon); }
+    for (old, new, icon) in moved {
+        icons.remove(&old);
+        icons.insert(new, icon);
+    }
     let map_path = custom_icon_map_path();
     if let Some(parent) = map_path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
