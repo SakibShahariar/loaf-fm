@@ -4186,7 +4186,6 @@ fn epub_span_open_markup(raw: &str) -> String {
 
 fn epub_html_to_pango(html: &str) -> String {
     let mut out = String::with_capacity(html.len() + 64);
-    let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
     let mut linked_anchor = false;
     while cursor < html.len() {
@@ -4205,7 +4204,12 @@ fn epub_html_to_pango(html: &str) -> String {
         let closing = raw.starts_with('/');
         let tag = raw.trim_start_matches('/').split(|ch: char| ch.is_whitespace() || ch == '/' ).next().unwrap_or("").to_ascii_lowercase();
         if tag == "span" {
-            out.push_str(if closing { "</span>" } else { &epub_span_open_markup(raw) });
+            if closing {
+                out.push_str("</span>");
+            } else {
+                let markup = epub_span_open_markup(raw);
+                out.push_str(&markup);
+            }
             cursor = end;
             continue;
         }
