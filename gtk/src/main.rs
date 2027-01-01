@@ -7373,6 +7373,103 @@ fn show_properties_dialog(
             }
         });
     }
+    if let Some(type_key) = file_type_icon_key(&path, is_dir) {
+        let type_icon_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let choose_type_icon = gtk::Button::with_label("Set Default Icon for This Type…");
+        let reset_type_icon = gtk::Button::with_label("Reset Type Icon");
+        let existing_type_icon = load_file_type_icon_map().get(&type_key).cloned();
+        reset_type_icon.set_visible(existing_type_icon.is_some());
+        type_icon_actions.append(&choose_type_icon);
+        type_icon_actions.append(&reset_type_icon);
+        overview_page.append(&type_icon_actions);
+        {
+            let parent = parent.clone();
+            let key = type_key.clone();
+            let nav = nav.clone();
+            let list = list.clone();
+            let location = location.clone();
+            let status = status.clone();
+            choose_type_icon.connect_clicked(move |_| {
+                let Some(display) = gtk::gdk::Display::default() else {
+                    status.set_text("No display is available for icon selection");
+                    return;
+                };
+                let theme = gtk::IconTheme::for_display(&display);
+                let mut names: Vec<String> = theme.icon_names().into_iter().map(|name| name.to_string()).collect();
+                names.sort();
+                names.dedup();
+                let chooser = gtk::Dialog::builder().title(format!("Default Icon · {key}"))
+                    .transient_for(&parent).modal(true).default_width(440).default_height(560).build();
+                chooser.add_button("Close", gtk::ResponseType::Close);
+                let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                panel.set_margin_top(12); panel.set_margin_bottom(12);
+                panel.set_margin_start(12); panel.set_margin_end(12);
+                let search = gtk::SearchEntry::new();
+                search.set_placeholder_text(Some("Search icons"));
+                let rows = gtk::ListBox::new();
+                rows.set_selection_mode(gtk::SelectionMode::None);
+                for name in names {
+                    let row = gtk::ListBoxRow::new();
+                    row.set_widget_name(&name);
+                    let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                    line.set_margin_top(5); line.set_margin_bottom(5);
+                    line.set_margin_start(8); line.set_margin_end(8);
+                    let image = gtk::Image::from_icon_name(&name);
+                    image.set_pixel_size(24);
+                    let label = gtk::Label::new(Some(&name));
+                    label.set_xalign(0.0); label.set_hexpand(true);
+                    line.append(&image); line.append(&label);
+                    row.set_child(Some(&line)); rows.append(&row);
+                }
+                let filtered = rows.clone();
+                search.connect_search_changed(move |entry| {
+                    let query = entry.text().to_ascii_lowercase();
+                    let mut child = filtered.first_child();
+                    while let Some(widget) = child {
+                        child = widget.next_sibling();
+                        if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                            row.set_visible(query.is_empty() || row.widget_name().to_ascii_lowercase().contains(&query));
+                        }
+                    }
+                });
+                let scroll = gtk::ScrolledWindow::builder().vexpand(true).child(&rows).build();
+                panel.append(&search); panel.append(&scroll); chooser.content_area().append(&panel);
+                let nav = nav.clone(); let list = list.clone(); let location = location.clone();
+                let status = status.clone(); let chooser_done = chooser.clone();
+                rows.connect_row_activated(move |_, row| {
+                    let name = row.widget_name().to_string();
+                    match set_file_type_icon(&key, &name) {
+                        Ok(()) => {
+                            let current = nav.borrow().current.clone();
+                            populate_files(&list, &current, &nav, &location, &status);
+                            status.set_text(&format!("Default {key} icon updated"));
+                            chooser_done.close();
+                        }
+                        Err(error) => status.set_text(&format!("Could not set type icon: {error}")),
+                    }
+                });
+                chooser.connect_response(|dialog, _| dialog.close());
+                chooser.present();
+            });
+        }
+        {
+            let key = type_key.clone();
+            let nav = nav.clone();
+            let list = list.clone();
+            let location = location.clone();
+            let status = status.clone();
+            reset_type_icon.connect_clicked(move |_| {
+                match clear_file_type_icon(&key) {
+                    Ok(()) => {
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
+                        status.set_text(&format!("Default {key} icon reset"));
+                    }
+                    Err(error) => status.set_text(&format!("Could not reset type icon: {error}")),
+                }
+            });
+        }
+    }
     let show_in_folder_button = gtk::Button::with_label("Show in Folder");
     show_in_folder_button.set_visible(!path.to_string_lossy().starts_with("archive://") && path.parent().is_some());
     location_card.append(&show_in_folder_button);
