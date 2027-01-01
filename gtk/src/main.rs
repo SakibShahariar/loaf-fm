@@ -181,6 +181,9 @@ fn build_ui(app: &adw::Application) {
     let search_contents = gtk::CheckButton::with_label("Search Contents");
     search_contents.set_tooltip_text(Some("Also search inside small text files"));
     toolbar.append(&search_contents);
+    let (search_options_button, search_kind, search_min_size, search_max_size, search_case, search_regex) =
+        build_search_options();
+    toolbar.append(&search_options_button);
     toolbar.append(&show_hidden);
     toolbar.append(&show_backups);
     toolbar.append(&sort_by);
@@ -474,16 +477,23 @@ fn build_ui(app: &adw::Application) {
         let query_entry = search.clone();
         let hidden = show_hidden.clone();
         let contents = search_contents.clone();
+        let kind = search_kind.clone();
+        let min_size = search_min_size.clone();
+        let max_size = search_max_size.clone();
+        let case_sensitive = search_case.clone();
+        let regex = search_regex.clone();
         recursive_search_button.connect_clicked(move |_| {
             let query = query_entry.text().trim().to_string();
-            if query.is_empty() {
-                status_label.set_text("Enter a search term first");
+            let criteria = search_criteria(&kind, &min_size, &max_size, &case_sensitive, &regex);
+            if query.is_empty() && !criteria.narrows() {
+                status_label.set_text("Enter a search term or choose a search filter");
                 return;
             }
             start_recursive_search(
                 &query,
                 hidden.is_active(),
                 contents.is_active(),
+                criteria,
                 &nav,
                 &list,
                 &entry,
@@ -636,6 +646,9 @@ fn build_ui(app: &adw::Application) {
     let secondary_search_contents = gtk::CheckButton::with_label("Contents");
     secondary_search_contents.set_tooltip_text(Some("Also search inside small text files"));
     secondary_toolbar.append(&secondary_search_contents);
+    let (secondary_search_options_button, secondary_search_kind, secondary_search_min_size, secondary_search_max_size, secondary_search_case, secondary_search_regex) =
+        build_search_options();
+    secondary_toolbar.append(&secondary_search_options_button);
     let secondary_copy_other = gtk::Button::with_label("Copy to Left");
     secondary_copy_other.set_tooltip_text(Some("Copy selected second-pane items to the primary pane"));
     let secondary_move_other = gtk::Button::with_label("Move to Left");
@@ -693,16 +706,23 @@ fn build_ui(app: &adw::Application) {
         let query_entry = secondary_search.clone();
         let hidden = secondary_hidden.clone();
         let contents = secondary_search_contents.clone();
+        let kind = secondary_search_kind.clone();
+        let min_size = secondary_search_min_size.clone();
+        let max_size = secondary_search_max_size.clone();
+        let case_sensitive = secondary_search_case.clone();
+        let regex = secondary_search_regex.clone();
         secondary_recursive_search.connect_clicked(move |_| {
             let query = query_entry.text().trim().to_string();
-            if query.is_empty() {
-                status_label.set_text("Enter a search term first");
+            let criteria = search_criteria(&kind, &min_size, &max_size, &case_sensitive, &regex);
+            if query.is_empty() && !criteria.narrows() {
+                status_label.set_text("Enter a search term or choose a search filter");
                 return;
             }
             start_recursive_search(
                 &query,
                 hidden.is_active(),
                 contents.is_active(),
+                criteria,
                 &nav,
                 &list,
                 &entry,
@@ -4138,10 +4158,89 @@ fn entry_path(current: &Path, stored: &str) -> PathBuf {
     }
 }
 
+fn build_search_options() -> (
+    gtk::Button,
+    gtk::DropDown,
+    gtk::Entry,
+    gtk::Entry,
+    gtk::CheckButton,
+    gtk::CheckButton,
+) {
+    let button = gtk::Button::with_label("Options");
+    button.set_tooltip_text(Some("Filter by item type, size, case sensitivity or regular expression"));
+    let popover = gtk::Popover::new();
+    let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    panel.set_margin_top(12);
+    panel.set_margin_bottom(12);
+    panel.set_margin_start(12);
+    panel.set_margin_end(12);
+    let kind = gtk::DropDown::from_strings(&["Any type", "Files only", "Folders only"]);
+    let min_size = gtk::Entry::builder().placeholder_text("Minimum size (bytes)").build();
+    let max_size = gtk::Entry::builder().placeholder_text("Maximum size (bytes)").build();
+    let case_sensitive = gtk::CheckButton::with_label("Case sensitive");
+    let regex = gtk::CheckButton::with_label("Regular expression");
+    panel.append(&gtk::Label::new(Some("Item type")));
+    panel.append(&kind);
+    panel.append(&min_size);
+    panel.append(&max_size);
+    panel.append(&case_sensitive);
+    panel.append(&regex);
+    popover.set_child(Some(&panel));
+    popover.set_parent(&button);
+    let popover_weak = popover.downgrade();
+    button.connect_clicked(move |_| {
+        if let Some(popover) = popover_weak.upgrade() {
+            popover.popup();
+        }
+    });
+    (button, kind, min_size, max_size, case_sensitive, regex)
+}
+
+fn parse_search_size(value: &str) -> Option<u64> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let split = value.find(|c: char| !c.is_ascii_digit())?;
+    let (number, suffix) = value.split_at(split);
+    let amount = number.parse::<u64>().ok()?;
+    let multiplier = match suffix.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1u64,
+        "k" | "kb" | "kib" => 1024,
+        "m" | "mb" | "mib" => 1024u64.pow(2),
+        "g" | "gb" | "gib" => 1024u64.pow(3),
+        "t" | "tb" | "tib" => 1024u64.pow(4),
+        _ => return None,
+    };
+    amount.checked_mul(multiplier)
+}
+
+fn search_criteria(
+    kind: &gtk::DropDown,
+    min_size: &gtk::Entry,
+    max_size: &gtk::Entry,
+    case_sensitive: &gtk::CheckButton,
+    regex: &gtk::CheckButton,
+) -> loaf_core::search::Criteria {
+    loaf_core::search::Criteria {
+        min_size: parse_search_size(&min_size.text()),
+        max_size: parse_search_size(&max_size.text()),
+        kind: match kind.selected() {
+            1 => "files".into(),
+            2 => "folders".into(),
+            _ => "any".into(),
+        },
+        case_sensitive: case_sensitive.is_active(),
+        regex: regex.is_active(),
+        ..Default::default()
+    }
+}
+
 fn start_recursive_search(
     query: &str,
     show_hidden: bool,
     contents: bool,
+    criteria: loaf_core::search::Criteria,
     nav: &Rc<RefCell<Navigation>>,
     list: &gtk::ListBox,
     location: &gtk::Entry,
@@ -4171,8 +4270,9 @@ fn start_recursive_search(
             contents,
             max_results: 10_000,
         };
-        loaf_core::search::run(
+        loaf_core::search::run_with(
             &request,
+            &criteria,
             &|| generation.load(std::sync::atomic::Ordering::Relaxed) != request_id,
             &mut |batch| {
                 let _ = sender.send(Some(batch));
