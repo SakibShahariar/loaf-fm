@@ -7326,12 +7326,39 @@ fn show_properties_dialog(
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        use gtk::gio::prelude::FileExt;
+        let permission_info = gtk::gio::File::for_path(path)
+            .query_info(
+                "owner::user,owner::group,access::can-read,access::can-write",
+                gtk::gio::FileQueryInfoFlags::NONE,
+                None::<&gtk::gio::Cancellable>,
+            ).ok();
         let current_mode = metadata.as_ref().map(|value| value.mode() & 0o777).unwrap_or(0o644);
         if let Some(value) = metadata.as_ref() {
-            let ownership = gtk::Label::new(Some(&format!("Owner ID: {} · Group ID: {}", value.uid(), value.gid())));
+            let owner = permission_info.as_ref()
+                .and_then(|info| info.attribute_string("owner::user"))
+                .map(|name| name.to_string()).unwrap_or_else(|| value.uid().to_string());
+            let group = permission_info.as_ref()
+                .and_then(|info| info.attribute_string("owner::group"))
+                .map(|name| name.to_string()).unwrap_or_else(|| value.gid().to_string());
+            let ownership = gtk::Label::new(Some(&format!(
+                "Owner: {owner} (UID {}) · Group: {group} (GID {})",
+                value.uid(), value.gid()
+            )));
             ownership.set_xalign(0.0);
+            ownership.set_wrap(true);
             ownership.add_css_class("dim-label");
             permissions_page.append(&ownership);
+            let readable = permission_info.as_ref().is_some_and(|info| info.attribute_boolean("access::can-read"));
+            let writable = permission_info.as_ref().is_some_and(|info| info.attribute_boolean("access::can-write"));
+            let access = if readable && writable { "Read and write" }
+                else if readable { "Read only" }
+                else if writable { "Write only" }
+                else { "No access" };
+            let access_label = gtk::Label::new(Some(&format!("Your access: {access}")));
+            access_label.set_xalign(0.0);
+            access_label.add_css_class("dim-label");
+            permissions_page.append(&access_label);
         }
         let permission_grid = gtk::Grid::new();
         permission_grid.set_column_spacing(14);
