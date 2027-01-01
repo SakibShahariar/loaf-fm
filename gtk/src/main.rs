@@ -4000,53 +4000,6 @@ fn run_trash_items_action(
     });
 }
 
-fn run_trash_item_action(
-    target: &Path,
-    restore: bool,
-    nav: &Rc<RefCell<Navigation>>,
-    list: &gtk::ListBox,
-    location: &gtk::Entry,
-    status: &gtk::Label,
-) {
-    let target = target.to_path_buf();
-    let (sender, receiver) = std::sync::mpsc::channel::<Result<String, String>>();
-    status.set_text(if restore { "Restoring…" } else { "Deleting permanently…" });
-    std::thread::spawn(move || {
-        let result = match loaf_core::trash::lookup(&target) {
-            Some(item) if restore => loaf_core::trash::restore(&item)
-                .map(|path| format!("Restored to {}", path.display()))
-                .map_err(|error| error.to_string()),
-            Some(item) => loaf_core::trash::erase(&item)
-                .map(|_| "Permanently deleted".to_string())
-                .map_err(|error| error.to_string()),
-            None => Err("Trash entry no longer exists".to_string()),
-        };
-        let _ = sender.send(result);
-    });
-    let nav = nav.clone();
-    let list = list.clone();
-    let location = location.clone();
-    let status = status.clone();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
-        match receiver.try_recv() {
-            Ok(Ok(message)) => {
-                status.set_text(&message);
-                populate_trash(&list, &nav, &location, &status);
-                gtk::glib::ControlFlow::Break
-            }
-            Ok(Err(error)) => {
-                status.set_text(&format!("Trash operation failed: {error}"));
-                gtk::glib::ControlFlow::Break
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                status.set_text("Trash operation stopped unexpectedly");
-                gtk::glib::ControlFlow::Break
-            }
-        }
-    });
-}
-
 fn populate_files(
     list: &gtk::ListBox,
     directory: &Path,
@@ -4942,12 +4895,19 @@ fn render_files(
         let delete_target = target.clone();
         let delete_nav = nav_weak.clone();
         let delete_list = list_weak.clone();
+        let delete_window = window_weak.clone();
         let delete_location = location_ref.clone();
         let delete_status = status_ref.clone();
         delete_forever_button.connect_clicked(move |_| {
-            if let (Some(nav), Some(list)) = (delete_nav.upgrade(), delete_list.upgrade()) {
-                run_trash_item_action(&delete_target, false, &nav, &list, &delete_location, &delete_status);
-            }
+            let (Some(window), Some(nav), Some(list)) = (
+                delete_window.as_ref().and_then(|weak| weak.upgrade()),
+                delete_nav.upgrade(),
+                delete_list.upgrade(),
+            ) else {
+                return;
+            };
+            let paths = trash_action_paths(&delete_target, nav.borrow().view.selected_paths());
+            show_permanent_delete_dialog(&window, paths, &nav, &list, &delete_location, &delete_status);
         });
 
         let trash_target = target;
@@ -5389,12 +5349,19 @@ fn attach_grid_actions(
     let delete_target = target.clone();
     let delete_nav = nav_weak.clone();
     let delete_list = list_weak.clone();
+    let delete_window = window_weak.clone();
     let delete_location = location_ref.clone();
     let delete_status = status_ref.clone();
     delete_forever_button.connect_clicked(move |_| {
-        if let (Some(nav), Some(list)) = (delete_nav.upgrade(), delete_list.upgrade()) {
-            run_trash_item_action(&delete_target, false, &nav, &list, &delete_location, &delete_status);
-        }
+        let (Some(window), Some(nav), Some(list)) = (
+            delete_window.as_ref().and_then(|weak| weak.upgrade()),
+            delete_nav.upgrade(),
+            delete_list.upgrade(),
+        ) else {
+            return;
+        };
+        let paths = trash_action_paths(&delete_target, nav.borrow().view.selected_paths());
+        show_permanent_delete_dialog(&window, paths, &nav, &list, &delete_location, &delete_status);
     });
 
     let link_target = target.clone();
