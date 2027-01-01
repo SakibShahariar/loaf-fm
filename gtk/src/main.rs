@@ -3089,6 +3089,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     let extension = listing::extension(name);
     let is_pdf = extension == "pdf";
     let is_office = is_office_preview_extension(&extension);
+    let is_markdown = matches!(extension.as_str(), "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "rmd" | "qmd");
     let is_gif = extension == "gif";
     let is_audio = listing::is_audio_ext(&extension);
     let is_video = !is_audio && !is_gif && listing::is_video_file(path);
@@ -3096,6 +3097,12 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         append_pdf_preview(&body, path);
     } else if is_office {
         append_office_preview(&body, path);
+    } else if is_markdown {
+        match std::fs::read_to_string(path) {
+            Ok(contents) if contents.len() <= 1024 * 1024 => append_markdown_preview(&body, path, &contents),
+            Ok(_) => append_quick_look_fallback(&body, path, "Markdown preview is limited to files up to 1 MiB"),
+            Err(_) => append_quick_look_fallback(&body, path, "Markdown preview is unavailable"),
+        }
     } else if is_audio || is_video || is_gif {
         append_media_preview(&body, path, is_audio, is_gif);
     } else {
@@ -3161,6 +3168,196 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     });
     preview.add_controller(preview_keys);
     preview.present();
+}
+
+fn markdown_pango_markup(html: &str) -> String {
+    html.replace("<br>", "\n")
+        .replace("<code>", "<tt>")
+        .replace("</code>", "</tt>")
+        .replace("style=\"color:", "foreground=\"")
+        .replace(";\">", "\">")
+}
+
+fn markdown_label(markup: &str) -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.set_markup(&markdown_pango_markup(markup));
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.set_selectable(true);
+    label
+}
+
+fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Block], base: &Path) {
+    use loaf_core::markdown::Block;
+    for block in blocks {
+        match block {
+            Block::Heading { level, html } => {
+                let label = markdown_label(html);
+                label.add_css_class(match level {
+                    1 => "title-1",
+                    2 => "title-2",
+                    3 => "title-3",
+                    _ => "heading",
+                });
+                parent.append(&label);
+            }
+            Block::Text { html } => {
+                let label = markdown_label(html);
+                parent.append(&label);
+            }
+            Block::Code { lang, text } => {
+                let frame = gtk::Frame::new(None);
+                frame.add_css_class("card");
+                let view = gtk::TextView::new();
+                view.set_editable(false);
+                view.set_cursor_visible(true);
+                view.set_monospace(true);
+                view.set_wrap_mode(gtk::WrapMode::None);
+                view.buffer().set_text(text);
+                view.set_left_margin(12);
+                view.set_right_margin(12);
+                view.set_top_margin(10);
+                view.set_bottom_margin(10);
+                let scroll = gtk::ScrolledWindow::builder()
+                    .min_content_height(48)
+                    .max_content_height(360)
+                    .child(&view)
+                    .build();
+                frame.set_child(Some(&scroll));
+                if !lang.is_empty() {
+                    frame.set_tooltip_text(Some(lang));
+                }
+                parent.append(&frame);
+            }
+            Block::Table { head, rows, .. } => {
+                let grid = gtk::Grid::new();
+                grid.set_column_spacing(12);
+                grid.set_row_spacing(6);
+                for (column, cell) in head.iter().enumerate() {
+                    let label = markdown_label(cell);
+                    label.add_css_class("heading");
+                    grid.attach(&label, column as i32, 0, 1, 1);
+                }
+                for (row, values) in rows.iter().enumerate() {
+                    for (column, cell) in values.iter().enumerate() {
+                        let label = markdown_label(cell);
+                        grid.attach(&label, column as i32, (row + 1) as i32, 1, 1);
+                    }
+                }
+                let frame = gtk::Frame::new(None);
+                frame.add_css_class("card");
+                frame.set_child(Some(&grid));
+                parent.append(&frame);
+            }
+            Block::Quote { blocks } => {
+                let quote = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                quote.set_margin_start(12);
+                quote.add_css_class("card");
+                append_markdown_blocks(&quote, blocks, base);
+                parent.append(&quote);
+            }
+            Block::Callout { kind, title, blocks } => {
+                let callout = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                callout.set_margin_start(8);
+                callout.add_css_class("card");
+                let heading = gtk::Label::new(Some(if title.is_empty() { kind } else { title }));
+                heading.set_xalign(0.0);
+                heading.add_css_class("heading");
+                callout.append(&heading);
+                append_markdown_blocks(&callout, blocks, base);
+                parent.append(&callout);
+            }
+            Block::List { items } => {
+                let list = gtk::Box::new(gtk::Orientation::Vertical, 5);
+                for item in items {
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    row.set_margin_start((item.depth.min(12) * 18) as i32);
+                    let marker = match item.kind {
+                        "number" => format!("{}.", item.label),
+                        "todo" => "☐".to_string(),
+                        "done" => "☑".to_string(),
+                        _ => "•".to_string(),
+                    };
+                    let bullet = gtk::Label::new(Some(&marker));
+                    bullet.set_valign(gtk::Align::Start);
+                    let content = markdown_label(&item.html);
+                    row.append(&bullet);
+                    row.append(&content);
+                    list.append(&row);
+                }
+                parent.append(&list);
+            }
+            Block::Image { src, alt } => {
+                if src.starts_with("http://") || src.starts_with("https://") {
+                    let link = gtk::LinkButton::with_label(src, if alt.is_empty() { "Open image" } else { alt });
+                    link.set_halign(gtk::Align::Start);
+                    parent.append(&link);
+                } else {
+                    let file = if src.starts_with("file://") {
+                        gtk::gio::File::for_uri(src)
+                    } else {
+                        gtk::gio::File::for_path(base.join(src))
+                    };
+                    if let Some(image_path) = file.path().filter(|path| path.is_file()) {
+                        let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(image_path));
+                        picture.set_can_shrink(true);
+                        picture.set_hexpand(true);
+                        picture.set_halign(gtk::Align::Start);
+                        parent.append(&picture);
+                    } else if !alt.is_empty() {
+                        let label = gtk::Label::new(Some(alt));
+                        label.set_xalign(0.0);
+                        label.add_css_class("dim-label");
+                        parent.append(&label);
+                    }
+                }
+            }
+            Block::Props { rows } => {
+                let grid = gtk::Grid::new();
+                grid.set_column_spacing(16);
+                grid.set_row_spacing(5);
+                for (index, (key, value)) in rows.iter().enumerate() {
+                    let key_label = gtk::Label::new(Some(key));
+                    key_label.set_xalign(0.0);
+                    key_label.add_css_class("dim-label");
+                    let value_label = gtk::Label::new(Some(value));
+                    value_label.set_xalign(0.0);
+                    value_label.set_selectable(true);
+                    grid.attach(&key_label, 0, index as i32, 1, 1);
+                    grid.attach(&value_label, 1, index as i32, 1, 1);
+                }
+                let frame = gtk::Frame::new(None);
+                frame.add_css_class("card");
+                frame.set_child(Some(&grid));
+                parent.append(&frame);
+            }
+            Block::Rule => parent.append(&gtk::Separator::new(gtk::Orientation::Horizontal)),
+        }
+    }
+}
+
+fn append_markdown_preview(body: &gtk::Box, path: &Path, source: &str) {
+    let options = loaf_core::markdown::Options {
+        muted: "#777777".into(),
+        accent: "#3584e4".into(),
+        code_bg: "#202020".into(),
+        code_fg: "#eeeeee".into(),
+        mark_bg: "#fff1a8".into(),
+        mono: "monospace".into(),
+    };
+    let blocks = loaf_core::markdown::blocks(source, &options);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(8);
+    content.set_margin_bottom(8);
+    content.set_margin_start(8);
+    content.set_margin_end(8);
+    append_markdown_blocks(&content, &blocks, path.parent().unwrap_or(Path::new("/")));
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&content)
+        .build();
+    body.append(&scroll);
 }
 
 fn is_office_preview_extension(extension: &str) -> bool {
