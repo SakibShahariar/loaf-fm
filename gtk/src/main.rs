@@ -774,9 +774,12 @@ fn build_ui(app: &adw::Application) {
     secondary_move_other.set_tooltip_text(Some("Move selected second-pane items to the primary pane"));
     let secondary_new_folder = gtk::Button::with_label("New Folder");
     secondary_new_folder.set_tooltip_text(Some("Create a folder in the second pane (Ctrl+Shift+N)"));
+    let secondary_batch_rename = gtk::Button::with_label("Batch Rename…");
+    secondary_batch_rename.set_tooltip_text(Some("Batch rename selected items in the second pane"));
     secondary_toolbar.append(&secondary_copy_other);
     secondary_toolbar.append(&secondary_move_other);
     secondary_toolbar.append(&secondary_new_folder);
+    secondary_toolbar.append(&secondary_batch_rename);
     secondary_toolbar.append(&secondary_match);
     secondary_toolbar.append(&secondary_swap);
     secondary_toolbar.append(&secondary_hidden);
@@ -902,6 +905,42 @@ fn build_ui(app: &adw::Application) {
                 &entry,
                 &status_label,
             );
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let location_entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let parent = window.downgrade();
+        secondary_batch_rename.connect_clicked(move |_| {
+            let (items, searching) = {
+                let state = nav.borrow();
+                let selected = state.view.selected_paths();
+                let items = state.view.entries().iter()
+                    .filter(|entry| selected.contains(&PathBuf::from(&entry.path)))
+                    .map(|entry| (PathBuf::from(&entry.path), entry.name.clone(), entry.is_dir))
+                    .collect::<Vec<_>>();
+                (items, state.recursive_search_active)
+            };
+            if searching {
+                status_label.set_text("Finish recursive search before batch renaming");
+                return;
+            }
+            if items.len() < 2 {
+                status_label.set_text("Select at least two items to batch rename");
+                return;
+            }
+            if let Some(parent) = parent.upgrade() {
+                show_batch_rename_dialog(
+                    parent.upcast_ref(),
+                    &items,
+                    &nav,
+                    &list,
+                    &location_entry,
+                    &status_label,
+                );
+            }
         });
     }
     secondary_status.set_xalign(0.0);
