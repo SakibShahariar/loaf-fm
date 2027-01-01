@@ -768,6 +768,19 @@ fn build_ui(app: &adw::Application) {
                 if let Some(window) = list.root().and_downcast::<gtk::Window>() {
                     show_quick_look(&window, &target);
                 }
+            } else if parse_archive_location(&target).is_some() {
+                if target.to_string_lossy().ends_with('/') {
+                    navigate(&nav, &target, true);
+                    location_entry.set_text(&target.to_string_lossy());
+                    populate_files(&list, &target, &nav, &location_entry, &status_label);
+                } else {
+                    open_archive_member(&target, &status_label);
+                }
+            } else if loaf_core::archive::is_archive(&target) {
+                let archive_root = archive_root_uri(&target);
+                navigate(&nav, &archive_root, true);
+                location_entry.set_text(&archive_root.to_string_lossy());
+                populate_files(&list, &archive_root, &nav, &location_entry, &status_label);
             } else if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
@@ -798,6 +811,19 @@ fn build_ui(app: &adw::Application) {
                 if let Some(window) = list.root().and_downcast::<gtk::Window>() {
                     show_quick_look(&window, &target);
                 }
+            } else if parse_archive_location(&target).is_some() {
+                if target.to_string_lossy().ends_with('/') {
+                    navigate(&nav, &target, true);
+                    location_entry.set_text(&target.to_string_lossy());
+                    populate_files(&list, &target, &nav, &location_entry, &status_label);
+                } else {
+                    open_archive_member(&target, &status_label);
+                }
+            } else if loaf_core::archive::is_archive(&target) {
+                let archive_root = archive_root_uri(&target);
+                navigate(&nav, &archive_root, true);
+                location_entry.set_text(&archive_root.to_string_lossy());
+                populate_files(&list, &archive_root, &nav, &location_entry, &status_label);
             } else if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
@@ -1224,7 +1250,22 @@ fn build_ui(app: &adw::Application) {
         secondary_list.connect_row_activated(move |_, row| {
             let Some(name) = row.tooltip_text() else { return };
             let path = entry_path(&nav.borrow().current, name.as_str());
-            if path.is_dir() {
+            if parse_archive_location(&path).is_some() {
+                if path.to_string_lossy().ends_with('/') {
+                    navigate(&nav, &path, true);
+                    entry.set_text(&path.to_string_lossy());
+                    populate_files(&list, &path, &nav, &entry, &status_label);
+                    update_navigation_buttons(&nav, &back, &forward, &up);
+                } else {
+                    open_archive_member(&path, &status_label);
+                }
+            } else if loaf_core::archive::is_archive(&path) {
+                let archive_root = archive_root_uri(&path);
+                navigate(&nav, &archive_root, true);
+                entry.set_text(&archive_root.to_string_lossy());
+                populate_files(&list, &archive_root, &nav, &entry, &status_label);
+                update_navigation_buttons(&nav, &back, &forward, &up);
+            } else if path.is_dir() {
                 navigate(&nav, &path, true);
                 entry.set_text(&path.to_string_lossy());
                 populate_files(&list, &path, &nav, &entry, &status_label);
