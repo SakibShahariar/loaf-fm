@@ -2906,6 +2906,189 @@ fn tab_title(path: &Path) -> String {
         .to_string()
 }
 
+fn archive_root_uri(archive_path: &Path) -> PathBuf {
+    let uri = gtk::gio::File::for_path(archive_path).uri();
+    PathBuf::from(format!("archive://{uri}!/"))
+}
+
+fn archive_member_uri(archive_path: &Path, member: &str, is_dir: bool) -> PathBuf {
+    let uri = gtk::gio::File::for_path(archive_path).uri();
+    let mut value = format!("archive://{uri}!/{}", member.trim_matches('/'));
+    if is_dir && !value.ends_with('/') {
+        value.push('/');
+    }
+    PathBuf::from(value)
+}
+
+fn parse_archive_location(location: &Path) -> Option<(PathBuf, String)> {
+    let value = location.to_string_lossy();
+    let rest = value.strip_prefix("archive://")?;
+    let (archive_uri, member) = rest.split_once("!/")?;
+    let archive_path = gtk::gio::File::for_uri(archive_uri).path()?;
+    Some((archive_path, member.trim_matches('/').to_string()))
+}
+
+fn archive_modified_epoch(value: &str) -> i64 {
+    let Some((date, time)) = value.split_once(' ') else { return 0 };
+    let mut date_parts = date.split('-');
+    let (Some(year), Some(month), Some(day)) = (date_parts.next(), date_parts.next(), date_parts.next()) else { return 0 };
+    let mut time_parts = time.split(':');
+    let (Some(hour), Some(minute), Some(second)) = (time_parts.next(), time_parts.next(), time_parts.next()) else { return 0 };
+    let parsed = (
+        year.parse::<i32>(), month.parse::<u32>(), day.parse::<u32>(),
+        hour.parse::<u32>(), minute.parse::<u32>(), second.parse::<u32>(),
+    );
+    match parsed {
+        (Ok(y), Ok(m), Ok(d), Ok(h), Ok(min), Ok(sec)) => {
+            listing::days_from_civil(y, m, d).saturating_mul(86_400)
+                .saturating_add((h * 3600 + min * 60 + sec) as i64)
+        }
+        _ => 0,
+    }
+}
+
+fn populate_archive(
+    list: &gtk::ListBox,
+    location_path: &Path,
+    archive_path: &Path,
+    inner: &str,
+    nav: &Rc<RefCell<Navigation>>,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let archive_entries = match loaf_core::archive::list(archive_path, "") {
+        Ok(entries) => loaf_core::archive::with_implied_dirs(entries),
+        Err(loaf_core::archive::ArchiveError::NeedPassword) => {
+            status.set_text("This archive is password-protected; extract it to access its contents");
+            return;
+        }
+        Err(error) => {
+            status.set_text(&format!("Could not read archive: {error}"));
+            return;
+        }
+    };
+    let prefix = if inner.is_empty() { String::new() } else { format!("{inner}/") };
+    let mut entries = Vec::new();
+    if !inner.is_empty() {
+        let parent = Path::new(inner).parent().unwrap_or(Path::new(""));
+        let parent_member = parent.to_string_lossy();
+        let parent_uri = archive_member_uri(archive_path, &parent_member, true);
+        entries.push(listing::Entry {
+            name: "..".into(),
+            name_lower: "..".into(),
+            path: parent_uri.to_string_lossy().to_string(),
+            is_dir: true,
+            is_symlink: false,
+            is_hidden: false,
+            size: 0,
+            modified: 0,
+            icon: "folder",
+            system_icon: "folder",
+            category: "folder",
+            thumbable: false,
+            detail: archive_path.to_string_lossy().to_string(),
+            display_name: "..".into(),
+        });
+    }
+    for item in archive_entries {
+        if !item.path.starts_with(&prefix) {
+            continue;
+        }
+        let relative = &item.path[prefix.len()..];
+        if relative.is_empty() || relative.contains('/') {
+            continue;
+        }
+        let name = relative.to_string();
+        let (icon, system_icon, category, thumbable) = listing::classify(&name, item.is_dir);
+        let member_uri = archive_member_uri(archive_path, &item.path, item.is_dir);
+        entries.push(listing::Entry {
+            name: name.clone(),
+            name_lower: name.to_lowercase(),
+            path: member_uri.to_string_lossy().to_string(),
+            is_dir: item.is_dir,
+            is_symlink: false,
+            is_hidden: name.starts_with('.'),
+            size: item.size,
+            modified: archive_modified_epoch(&item.modified),
+            icon,
+            system_icon,
+            category,
+            thumbable,
+            detail: archive_path.to_string_lossy().to_string(),
+            display_name: name,
+        });
+    }
+    {
+        let mut state = nav.borrow_mut();
+        state.directory_monitor = None;
+        state.recursive_search_active = false;
+        state.trash_mode = false;
+        state.view.set_filter("");
+        state.view.set_entries(entries.clone());
+    }
+    render_files(list, entries.clone(), nav, location, status);
+    location.set_text(&location_path.to_string_lossy());
+    status.set_text(&format!(
+        "{} — {} item(s)",
+        archive_path.file_name().unwrap_or_default().to_string_lossy(),
+        entries.len()
+    ));
+}
+
+fn open_archive_member(uri: &Path, status: &gtk::Label) {
+    let Some((archive_path, member)) = parse_archive_location(uri) else {
+        status.set_text("Invalid archive member location");
+        return;
+    };
+    if member.is_empty() {
+        return;
+    }
+    static NEXT_MEMBER_OPEN_ID: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(1);
+    let id = NEXT_MEMBER_OPEN_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let output_dir = std::env::temp_dir().join(format!("loaf-archive-member-{}-{id}", std::process::id()));
+    let output = output_dir.join(Path::new(&member).file_name().unwrap_or_default());
+    status.set_text("Extracting archive member…");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let archive_for_worker = archive_path.clone();
+    let member_for_worker = member.clone();
+    let output_for_worker = output.clone();
+    std::thread::spawn(move || {
+        let result = std::fs::create_dir_all(&output_dir)
+            .map_err(|error| error.to_string())
+            .and_then(|_| loaf_core::archive::extract_member(
+                &archive_for_worker,
+                &member_for_worker,
+                &output_for_worker,
+                "",
+                &|| false,
+            ).map_err(|error| error.to_string()));
+        let _ = sender.send(result);
+    });
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+        match receiver.try_recv() {
+            Ok(Ok(())) => {
+                let uri = gtk::gio::File::for_path(&output).uri();
+                match gtk::gio::AppInfo::launch_default_for_uri(&uri, None::<&gtk::gio::AppLaunchContext>) {
+                    Ok(()) => status.set_text("Opened archive member"),
+                    Err(error) => status.set_text(&format!("Could not open archive member: {error}")),
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Could not extract archive member: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Archive member extraction stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn populate_trash(
     list: &gtk::ListBox,
     nav: &Rc<RefCell<Navigation>>,
@@ -2998,6 +3181,10 @@ fn populate_files(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    if let Some((archive_path, inner)) = parse_archive_location(directory) {
+        populate_archive(list, directory, &archive_path, &inner, nav, location, status);
+        return;
+    }
     // A normal directory scan ends recursive-search mode and reinstalls the
     // pane-local monitor for the newly displayed folder.
     nav.borrow_mut().recursive_search_active = false;
@@ -5750,7 +5937,9 @@ fn transfer_between_panes(
 }
 fn entry_path(current: &Path, stored: &str) -> PathBuf {
     let path = Path::new(stored);
-    if path.is_absolute() {
+    if stored.starts_with("archive://") {
+        path.to_path_buf()
+    } else if path.is_absolute() {
         path.to_path_buf()
     } else {
         current.join(path)
