@@ -6426,6 +6426,10 @@ fn show_properties_dialog(
     overview_facts.set_selectable(true);
     overview_facts.set_wrap(true);
     overview_page.append(&overview_facts);
+    let overview_size_result = gtk::Label::new(Some(if is_dir { "Calculating folder size…" } else { "" }));
+    overview_size_result.set_xalign(0.0);
+    overview_size_result.set_wrap(true);
+    overview_page.append(&overview_size_result);
     let overview_note = gtk::Label::new(Some("Use the tabs to inspect detailed metadata, permissions, application handling, checksums, and storage."));
     overview_note.set_xalign(0.0);
     overview_note.set_wrap(true);
@@ -6774,15 +6778,18 @@ fn show_properties_dialog(
     {
         let path = path.to_path_buf();
         let output = folder_size_result.clone();
+        let overview_output = overview_size_result.clone();
         folder_size_button.connect_clicked(move |button| {
             button.set_sensitive(false);
             output.set_text("Calculating folder size…");
+            overview_output.set_text("Calculating folder size…");
             let (sender, receiver) = std::sync::mpsc::channel();
             let path = path.clone();
             std::thread::spawn(move || {
                 let _ = sender.send(calculate_directory_size(&path));
             });
             let output = output.clone();
+            let overview_output = overview_output.clone();
             let button = button.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 match receiver.try_recv() {
@@ -6795,18 +6802,26 @@ fn show_properties_dialog(
                             text.push_str(&format!("\nCould not inspect {errors} item(s)"));
                         }
                         output.set_text(&text);
+                        overview_output.set_text(&format!(
+                            "Total size: {} · {} file(s) · {} subfolder(s)",
+                            format_size(bytes), files, directories
+                        ));
                         button.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         output.set_text("Folder size calculation failed");
+                        overview_output.set_text("Folder size calculation failed");
                         button.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }
                 }
             });
         });
+        if is_real_dir {
+            folder_size_button.emit_clicked();
+        }
     }
     {
         let path = path.to_path_buf();
