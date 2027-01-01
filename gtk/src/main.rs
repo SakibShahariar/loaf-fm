@@ -819,7 +819,8 @@ fn build_ui(app: &adw::Application) {
                     location_entry.set_text(&target.to_string_lossy());
                     populate_files(&list, &target, &nav, &location_entry, &status_label);
                 } else {
-                    open_archive_member(&target, &status_label);
+                    let password = parse_archive_location(&target).and_then(|(archive, _)| nav.borrow().archive_passwords.get(&archive).cloned()).unwrap_or_default();
+                    open_archive_member(&target, &password, &status_label);
                 }
             } else if loaf_core::archive::is_archive(&target) {
                 let archive_root = archive_root_uri(&target);
