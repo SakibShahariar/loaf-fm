@@ -10978,6 +10978,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pdf_page_cache_is_scoped_by_source_and_page() {
+        let first = pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1);
+        assert_eq!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 1));
+        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-first.pdf"), 2));
+        assert_ne!(first, pdf_cache_path(Path::new("/tmp/loaf-second.pdf"), 1));
+        assert!(first.ends_with("page-1.png"));
+    }
+
+    #[test]
     fn sunburst_hit_testing_uses_chart_angles_and_ignores_hole() {
         let values = vec![
             ("top".to_string(), 50),
