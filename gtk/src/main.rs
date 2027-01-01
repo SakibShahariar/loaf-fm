@@ -8421,3 +8421,42 @@ mod clipboard_tests {
         assert!(parse_file_clipboard_payload("text/uri-list", "https://example.com/file").is_none());
     }
 }
+
+#[cfg(test)]
+mod template_menu_tests {
+    use super::*;
+
+    #[test]
+    fn flattens_nested_template_and_script_paths_without_losing_context() {
+        let items = vec![loaf_core::xdg::MenuFile {
+            name: "Office".into(),
+            path: "/tmp/Templates/Office".into(),
+            children: vec![
+                loaf_core::xdg::MenuFile {
+                    name: "Report.odt".into(),
+                    path: "/tmp/Templates/Office/Report.odt".into(),
+                    children: Vec::new(),
+                },
+                loaf_core::xdg::MenuFile {
+                    name: "Letters".into(),
+                    path: "/tmp/Templates/Office/Letters".into(),
+                    children: vec![loaf_core::xdg::MenuFile {
+                        name: "Letter.odt".into(),
+                        path: "/tmp/Templates/Office/Letters/Letter.odt".into(),
+                        children: Vec::new(),
+                    }],
+                },
+            ],
+        }];
+        let mut flattened = Vec::new();
+        flatten_menu_files(&items, "", &mut flattened);
+        assert_eq!(
+            flattened,
+            vec![
+                ("Office / Report.odt".into(), PathBuf::from("/tmp/Templates/Office/Report.odt")),
+                ("Office / Letters / Letter.odt".into(), PathBuf::from("/tmp/Templates/Office/Letters/Letter.odt")),
+            ]
+        );
+    }
+}
+
