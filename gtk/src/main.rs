@@ -4488,7 +4488,7 @@ fn render_files(
     for entry in items {
         let path = PathBuf::from(&entry.path);
         let custom_icon = custom_icons.get(&entry.path).cloned()
-            .filter(|icon| icon.starts_with("theme:") || icon.starts_with("glyph|") || Path::new(icon).is_file());
+            .filter(|icon| icon.starts_with("theme:") || icon.starts_with("{") || Path::new(icon).is_file());
         let is_dir = entry.is_dir;
         let type_icon = file_type_icon_key(&path, is_dir).and_then(|key| type_icons.get(&key).cloned());
         let name = entry.name.clone();
@@ -4510,7 +4510,7 @@ fn render_files(
         line.set_margin_end(12);
 
         let image: gtk::Widget = if let Some(icon) = custom_icon.as_ref() {
-            if icon.starts_with("glyph|") {
+            if parse_phosphor_icon_spec(icon).is_some() {
                 phosphor_icon_label(icon, (24.0 * zoom.max(0.85)).round() as i32)
                     .map(|label| label.upcast())
                     .unwrap_or_else(|| gtk::Image::from_icon_name(entry.system_icon).upcast())
@@ -6325,12 +6325,13 @@ fn set_theme_icon_for_path(item: &Path, icon_name: &str) -> Result<(), String> {
 }
 
 fn parse_phosphor_icon_spec(spec: &str) -> Option<(char, String, String)> {
-    let mut parts = spec.splitn(4, '|');
-    if parts.next()? != "glyph" { return None; }
-    let weight = parts.next()?;
-    let color = parts.next()?;
-    let name = parts.next()?;
+    let value: serde_json::Value = serde_json::from_str(spec).ok()?;
+    if value["kind"].as_str()? != "glyph" { return None; }
+    let name = value["name"].as_str()?;
+    let weight = value["weight"].as_str().unwrap_or("regular");
+    let color = value["color"].as_str().unwrap_or("");
     let font = phosphor::font_family(weight)?;
+    let color = if color.is_empty() { "#ffffff" } else { color };
     if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
         return None;
     }
@@ -6355,17 +6356,18 @@ fn set_phosphor_icon_for_path(item: &Path, name: &str, weight: &str, color: &str
     if phosphor::codepoint(name).is_none() || phosphor::font_family(weight).is_none() {
         return Err("Choose a valid Phosphor glyph and weight.".into());
     }
-    if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
+    if !color.is_empty() && !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
         return Err("Use a six-digit hexadecimal color such as #5e5ce6.".into());
     }
+    let spec = serde_json::json!({"kind":"glyph","name":name,"color":color,"weight":weight}).to_string();
     let mut icons = load_custom_icon_map();
     let key = item.to_string_lossy().into_owned();
-    let previous = icons.insert(key, format!("glyph|{weight}|{color}|{name}"));
+    let previous = icons.insert(key, spec);
     let map_path = custom_icon_map_path();
     if let Some(parent) = map_path.parent() { std::fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
     let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
     loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())?;
-    if let Some(previous) = previous.filter(|value| !value.starts_with("theme:") && !value.starts_with("glyph|")) {
+    if let Some(previous) = previous.filter(|value| !value.starts_with("theme:") && !value.starts_with('{')) {
         let _ = std::fs::remove_file(previous);
     }
     Ok(())
@@ -10941,12 +10943,12 @@ mod checksum_verification_tests {
 
     #[test]
     fn phosphor_icon_specs_validate_glyph_weight_and_color() {
-        assert!(parse_phosphor_icon_spec("glyph|regular|#5e5ce6|house").is_some());
-        assert!(parse_phosphor_icon_spec("glyph|duotone|#ABCDEF|house").is_some());
-        assert!(parse_phosphor_icon_spec("glyph|ultra|#5e5ce6|house").is_none());
-        assert!(parse_phosphor_icon_spec("glyph|regular|blue|house").is_none());
-        assert!(parse_phosphor_icon_spec("glyph|regular|#5e5ce6|not-a-glyph").is_none());
-        assert!(parse_phosphor_icon_spec("theme|regular|#5e5ce6|house").is_none());
+        assert!(parse_phosphor_icon_spec(r#"{\"kind\":\"glyph\",\"name\":\"house\",\"color\":\"#5e5ce6\",\"weight\":\"regular\"}"#).is_some());
+        assert!(parse_phosphor_icon_spec(r#"{\"kind\":\"glyph\",\"name\":\"house\",\"color\":\"#ABCDEF\",\"weight\":\"duotone\"}"#).is_some());
+        assert!(parse_phosphor_icon_spec(r#"{\"kind\":\"glyph\",\"name\":\"house\",\"color\":\"#5e5ce6\",\"weight\":\"ultra\"}"#).is_none());
+        assert!(parse_phosphor_icon_spec(r#"{\"kind\":\"glyph\",\"name\":\"house\",\"color\":\"blue\",\"weight\":\"regular\"}"#).is_none());
+        assert!(parse_phosphor_icon_spec(r#"{\"kind\":\"glyph\",\"name\":\"not-a-glyph\",\"color\":\"#5e5ce6\",\"weight\":\"regular\"}"#).is_none());
+        assert!(parse_phosphor_icon_spec(r#"{\"kind\":\"theme\",\"name\":\"house\"}"#).is_none());
     }
 
     #[test]
