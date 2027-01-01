@@ -88,6 +88,14 @@ impl DiskUsageTree {
 
     /// Scan off the UI thread and stop promptly when the caller cancels.
     pub fn scan_cancellable(root: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<Self>, String> {
+        Self::scan_with_progress(root, cancelled, &mut |_, _| {})
+    }
+
+    pub fn scan_with_progress(
+        root: &Path,
+        cancelled: &dyn Fn() -> bool,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<Self>, String> {
         if cancelled() { return Ok(None); }
         if !root.is_absolute() {
             return Err("Only absolute local folder paths can be analyzed.".into());
@@ -126,8 +134,12 @@ impl DiskUsageTree {
         let mut seen = HashSet::<(u64, u64)>::new();
         let mut stack = vec![(0usize, root)];
         let mut errors = 0u64;
+        let mut visited_entries = 0u64;
+        let mut scanned_directories = 0u64;
 
         while let Some((parent_id, directory)) = stack.pop() {
+            scanned_directories = scanned_directories.saturating_add(1);
+            progress(visited_entries, scanned_directories);
             if cancelled() { return Ok(None); }
             let entries = match fs::read_dir(&directory) {
                 Ok(entries) => entries,
@@ -139,6 +151,10 @@ impl DiskUsageTree {
             };
             for entry in entries {
                 if cancelled() { return Ok(None); }
+                visited_entries = visited_entries.saturating_add(1);
+                if visited_entries % 64 == 0 {
+                    progress(visited_entries, scanned_directories);
+                }
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(_) => {
@@ -181,6 +197,7 @@ impl DiskUsageTree {
             }
         }
 
+        progress(visited_entries, scanned_directories);
         // Aggregate totals bottom-up; IDs are allocated after their parents.
         for id in (1..nodes.len()).rev() {
             if cancelled() { return Ok(None); }
