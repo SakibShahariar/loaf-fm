@@ -60,6 +60,7 @@ struct Navigation {
     trash_mode: bool,
     trash_action: Option<gtk::Button>,
     archive_passwords: std::collections::HashMap<PathBuf, String>,
+    cut_paths: std::collections::HashSet<PathBuf>,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -160,9 +161,11 @@ fn build_ui(app: &adw::Application) {
     let file_clipboard: Rc<RefCell<Option<FileClipboard>>> = Rc::new(RefCell::new(None));
     if let Some(display) = gtk::gdk::Display::default() {
         let clipboard_state = file_clipboard.clone();
+        let primary_nav = navigation.clone();
         display.clipboard().connect_changed(move |system_clipboard| {
             if !system_clipboard.is_local() {
                 clipboard_state.borrow_mut().take();
+                primary_nav.borrow_mut().cut_paths.clear();
             }
         });
     }
@@ -179,7 +182,8 @@ fn build_ui(app: &adw::Application) {
         "flowboxchild { border-radius: 12px; } \
          .loaf-file-card { border: 1px solid transparent; } \
          flowboxchild:hover .loaf-file-card { border-color: alpha(@accent_color, 0.45); } \
-         flowboxchild:selected .loaf-file-card { background-color: alpha(@accent_bg_color, 0.20); border-color: @accent_color; }"
+         flowboxchild:selected .loaf-file-card { background-color: alpha(@accent_bg_color, 0.20); border-color: @accent_color; } \
+         .loaf-cut-item { opacity: 0.55; }"
     );
     if let Some(display) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
@@ -959,6 +963,14 @@ fn build_ui(app: &adw::Application) {
         },
         ..Default::default()
     }));
+    if let Some(display) = gtk::gdk::Display::default() {
+        let secondary_nav_for_clipboard = secondary_nav.clone();
+        display.clipboard().connect_changed(move |system_clipboard| {
+            if !system_clipboard.is_local() {
+                secondary_nav_for_clipboard.borrow_mut().cut_paths.clear();
+            }
+        });
+    }
     let secondary_area = gtk::Box::new(gtk::Orientation::Vertical, 6);
     secondary_area.set_width_request(280);
     secondary_area.set_margin_start(8);
@@ -2572,18 +2584,20 @@ fn build_ui(app: &adw::Application) {
 
     {
         let nav = navigation.clone();
+        let other_nav = secondary_nav.clone();
         let clipboard = file_clipboard.clone();
         let status_label = status.clone();
         copy_button.connect_clicked(move |_| {
-            copy_selection_to_clipboard(&nav, &clipboard, false, &status_label);
+            copy_selection_to_clipboard(&nav, &other_nav, &clipboard, false, &status_label);
         });
     }
     {
         let nav = navigation.clone();
+        let other_nav = secondary_nav.clone();
         let clipboard = file_clipboard.clone();
         let status_label = status.clone();
         cut_button.connect_clicked(move |_| {
-            copy_selection_to_clipboard(&nav, &clipboard, true, &status_label);
+            copy_selection_to_clipboard(&nav, &other_nav, &clipboard, true, &status_label);
         });
     }
     {
@@ -2606,18 +2620,20 @@ fn build_ui(app: &adw::Application) {
     }
     {
         let nav = secondary_nav.clone();
+        let other_nav = navigation.clone();
         let clipboard = file_clipboard.clone();
         let status_label = secondary_status.clone();
         secondary_copy.connect_clicked(move |_| {
-            copy_selection_to_clipboard(&nav, &clipboard, false, &status_label);
+            copy_selection_to_clipboard(&nav, &other_nav, &clipboard, false, &status_label);
         });
     }
     {
         let nav = secondary_nav.clone();
+        let other_nav = navigation.clone();
         let clipboard = file_clipboard.clone();
         let status_label = secondary_status.clone();
         secondary_cut.connect_clicked(move |_| {
-            copy_selection_to_clipboard(&nav, &clipboard, true, &status_label);
+            copy_selection_to_clipboard(&nav, &other_nav, &clipboard, true, &status_label);
         });
     }
     {
@@ -4033,6 +4049,9 @@ fn render_files(
         line.append(&size);
 
         row.set_activatable(true);
+        if nav.borrow().cut_paths.contains(&path) {
+            row.add_css_class("loaf-cut-item");
+        }
         row.set_child(Some(&line));
         if !nav.borrow().trash_mode
             && !nav.borrow().current.to_string_lossy().starts_with("archive://")
@@ -4460,6 +4479,9 @@ fn render_files(
                 link_badge.add_css_class("dim-label");
                 link_badge.add_css_class("caption");
                 card.append(&link_badge);
+            }
+            if nav.borrow().cut_paths.contains(&path) {
+                child.add_css_class("loaf-cut-item");
             }
             child.set_child(Some(&card));
             if !nav.borrow().trash_mode
@@ -6556,6 +6578,7 @@ impl loaf_core::fsops::Monitor for GtkTransferMonitor {
 
 fn copy_selection_to_clipboard(
     nav: &Rc<RefCell<Navigation>>,
+    other_nav: &Rc<RefCell<Navigation>>,
     clipboard: &Rc<RefCell<Option<FileClipboard>>>,
     cut: bool,
     status: &gtk::Label,
@@ -6600,6 +6623,13 @@ fn copy_selection_to_clipboard(
             return;
         }
     }
+    let cut_paths: std::collections::HashSet<PathBuf> = if cut {
+        paths.iter().cloned().collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+    nav.borrow_mut().cut_paths = cut_paths.clone();
+    other_nav.borrow_mut().cut_paths = cut_paths;
     *clipboard.borrow_mut() = Some(FileClipboard { paths, cut });
     status.set_text(&format!(
         "{} {count} item(s) — paste into a destination folder",
@@ -6767,6 +6797,8 @@ fn paste_clipboard_into(
         move |completed, failed, skipped, cancelled, error| {
             if cut && !cancelled && failed == 0 {
                 clipboard_after.borrow_mut().take();
+                target_nav_refresh.borrow_mut().cut_paths.clear();
+                other_nav_refresh.borrow_mut().cut_paths.clear();
                 // Only clear a clipboard still owned by this process. Never
                 // erase a newer copy operation from another application.
                 if let Some(display) = gtk::gdk::Display::default() {
