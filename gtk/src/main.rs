@@ -4930,4 +4930,45 @@ mod tests {
         assert_eq!(entry_path(root, "/tmp/result.txt"), PathBuf::from("/tmp/result.txt"));
         assert_eq!(entry_path(root, "child.txt"), PathBuf::from("/home/test/child.txt"));
     }
+
+    #[test]
+    fn batch_rename_pattern_preserves_extensions_and_numbers() {
+        let items = vec![
+            (PathBuf::from("/no-such-loaf-dir/alpha.txt"), "alpha.txt".to_string(), false),
+            (PathBuf::from("/no-such-loaf-dir/beta.md"), "beta.md".to_string(), false),
+        ];
+        let (pairs, preview) = batch_rename_preview(
+            &items, 1, "", "", "[name] ###", 7, 0, false, false,
+        ).unwrap();
+        assert_eq!(pairs[0].1.file_name().unwrap(), "alpha 007.txt");
+        assert_eq!(pairs[1].1.file_name().unwrap(), "beta 008.md");
+        assert!(preview.contains("alpha 007.txt"));
+    }
+
+    #[test]
+    fn batch_rename_supports_regex_and_case_conversion() {
+        let items = vec![
+            (PathBuf::from("/no-such-loaf-dir/clip12.mp4"), "clip12.mp4".to_string(), false),
+        ];
+        let (pairs, _) = batch_rename_preview(
+            &items, 0, r"clip(\\d+)", "video-$1", "", 1, 0, true, true,
+        ).unwrap();
+        assert_eq!(pairs[0].1.file_name().unwrap(), "video-12.mp4");
+
+        let (pairs, _) = batch_rename_preview(
+            &items, 2, "", "", "", 1, 1, false, false,
+        ).unwrap();
+        assert_eq!(pairs[0].1.file_name().unwrap(), "CLIP12.mp4");
+    }
+
+    #[test]
+    fn batch_rename_rejects_duplicate_preview_targets() {
+        let items = vec![
+            (PathBuf::from("/no-such-loaf-dir/alpha.txt"), "alpha.txt".to_string(), false),
+            (PathBuf::from("/no-such-loaf-dir/beta.txt"), "beta.txt".to_string(), false),
+        ];
+        assert!(batch_rename_preview(
+            &items, 1, "", "", "same", 1, 0, false, false,
+        ).is_err());
+    }
 }
