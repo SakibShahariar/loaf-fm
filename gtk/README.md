@@ -37,7 +37,7 @@ classification, smart filtering, and natural sorting.
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
 - independent second-pane search, filtering only that pane while preserving the primary pane's query and selection
 - per-tab second-pane state: switching tabs restores that tab's split visibility, secondary folder, back/forward history, search, hidden/backup visibility, sort direction, and selection; adding, closing, and reordering tabs keeps these snapshots aligned with their tab IDs
-- direct copy and move actions between panes, using the opposite pane's current directory as the destination and running transfers off the UI thread; `Ctrl+Shift+C` copies and `Ctrl+Shift+M` moves from whichever pane has focus; large transfers show byte progress and the current item, support cancellation, and remove incomplete copy destinations without deleting a move source
+- direct copy and move actions between panes, using the opposite pane's current directory as the destination and running transfers off the UI thread; `Ctrl+Shift+C` copies and `Ctrl+Shift+M` moves from whichever pane has focus; large transfers show byte progress and the current item, support pause/resume and cancellation, warn when size measurement is incomplete, and report when an incomplete destination could not be cleaned up
 - separate responsive icon-card grid and detailed metadata list with fixed Name/Type/Modified/Size headings; each column heading is clickable to sort, and switching views does not rescan the folder
 - image thumbnails in grid cards for common raster formats up to 32 MiB, with themed file icons retained for other types
 - Quick Look from the Preview button or Space: inline raster-image and text previews, including common extensionless project files; image previews are capped at 32 MiB and text previews at 1 MiB, with a clear fallback for unsupported items
@@ -45,7 +45,7 @@ classification, smart filtering, and natural sorting.
 - path-keyed selection state shared by both renderers; selection survives presentation switches, filtering, sorting changes, and refreshes for paths that still exist
 - multi-item selection in both presentations and familiar Ctrl+L, Ctrl+F, Ctrl+H, Ctrl+Shift+H, Ctrl+T, Ctrl+W, Ctrl+PageUp/Ctrl+PageDown, Ctrl+Shift+PageUp/Ctrl+Shift+PageDown, Ctrl+Shift+S, Ctrl+A, Escape, F5, and Alt+Up shortcuts
 - single-click selection and double-click activation in both presentations, with Enter support through GTK row activation
-- matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows; copy, move, and trash operate on the current multi-selection; folder transfers show byte progress and support cancellation, while bulk Trash reports item progress and can stop between items
+- matching Rename, Copy to…, Move to…, and Move to Trash context actions from grid cards and list rows; copy, move, and trash operate on the current multi-selection; folder transfers show byte progress and support pause/resume and cancellation, while bulk Trash reports item progress and can stop between items
 - open files with the desktop's default application
 - copy/move/trash operations run off the UI thread; copy and move reuse Loaf's existing filesystem transfer engine, including its partial-copy cleanup and cross-device move safety
 
