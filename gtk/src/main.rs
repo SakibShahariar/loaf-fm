@@ -4198,6 +4198,10 @@ fn epub_html_to_pango(html: &str) -> String {
             ("s" | "del" | "strike", true) => "</s>",
             ("code" | "kbd" | "samp", false) => "<tt>",
             ("code" | "kbd" | "samp", true) => "</tt>",
+            ("sup", false) => "<span rise=\"5000\" size=\"smaller\">",
+            ("sup", true) => "</span>",
+            ("sub", false) => "<span rise=\"-3000\" size=\"smaller\">",
+            ("sub", true) => "</span>",
             ("pre", false) => "<tt>",
             ("pre", true) => "</tt>\n",
             ("li", false) => "• ",
@@ -13265,6 +13269,13 @@ mod tests {
         for extension in ["pdf", "epub", "mp3", "rs", "unknown"] {
             assert!(!is_office_preview_extension(extension), "unexpected {extension}");
         }
+    }
+
+    #[test]
+    fn epub_superscript_and_subscript_markup_is_preserved() {
+        let markup = epub_html_to_pango("H<sup>2</sup>O and x<sub>1</sub>");
+        assert!(markup.contains("<span rise=\"5000\" size=\"smaller\">2</span>"));
+        assert!(markup.contains("<span rise=\"-3000\" size=\"smaller\">1</span>"));
     }
 
     #[test]
