@@ -3128,6 +3128,7 @@ fn render_archive_preview_directory(
             let current = current.clone();
             let breadcrumb = breadcrumb.clone();
             let status = status.clone();
+            let up = up.clone();
             let archive = archive.clone();
             let parent = parent.clone();
             button.connect_clicked(move |_| {
