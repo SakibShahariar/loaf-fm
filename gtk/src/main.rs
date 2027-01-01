@@ -3086,9 +3086,15 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     body.set_margin_end(18);
     body.set_vexpand(true);
 
-    let is_pdf = listing::extension(name) == "pdf";
+    let extension = listing::extension(name);
+    let is_pdf = extension == "pdf";
+    let is_gif = extension == "gif";
+    let is_audio = listing::is_audio_ext(&extension);
+    let is_video = !is_audio && !is_gif && listing::is_video_file(path);
     if is_pdf {
         append_pdf_preview(&body, path);
+    } else if is_audio || is_video || is_gif {
+        append_media_preview(&body, path, is_audio, is_gif);
     } else {
         let image_file = is_previewable_image(name);
     if image_file && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_IMAGE_PREVIEW_BYTES) {
@@ -3152,6 +3158,45 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     });
     preview.add_controller(preview_keys);
     preview.present();
+}
+
+fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bool) {
+    let file = gtk::gio::File::for_path(path);
+    if is_audio {
+        let media = gtk::MediaFile::for_file(&file);
+        media.set_volume(0.8);
+        media.play();
+
+        let artwork = gtk::Image::from_icon_name("audio-x-generic-symbolic");
+        artwork.set_pixel_size(96);
+        artwork.set_halign(gtk::Align::Center);
+        let title = gtk::Label::new(Some(
+            path.file_name().and_then(|value| value.to_str()).unwrap_or("Audio"),
+        ));
+        title.add_css_class("title-2");
+        title.set_wrap(true);
+        title.set_justify(gtk::Justification::Center);
+        let controls = gtk::MediaControls::new(Some(&media));
+        controls.set_hexpand(true);
+        body.set_valign(gtk::Align::Center);
+        body.append(&artwork);
+        body.append(&title);
+        body.append(&controls);
+    } else {
+        let video = gtk::Video::for_file(Some(&file));
+        video.set_autoplay(true);
+        video.set_loop(is_gif);
+        video.set_hexpand(true);
+        video.set_vexpand(true);
+        video.set_halign(gtk::Align::Fill);
+        video.set_valign(gtk::Align::Fill);
+        body.append(&video);
+        if let Some(stream) = video.media_stream() {
+            let controls = gtk::MediaControls::new(Some(&stream));
+            controls.set_hexpand(true);
+            body.append(&controls);
+        }
+    }
 }
 
 fn pdf_cache_path(path: &Path, page: u32) -> PathBuf {
