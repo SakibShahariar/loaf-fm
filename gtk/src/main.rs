@@ -3270,6 +3270,12 @@ fn highlight_text_view(view: &gtk::TextView, source: &str, language: &str) {
 }
 
 fn preview_code_language(name: &str) -> &'static str {
+    match name.to_ascii_lowercase().as_str() {
+        "makefile" | "gnumakefile" | "dockerfile" | "containerfile" | "justfile"
+        | ".bashrc" | ".zshrc" | ".profile" | ".bash_profile" | ".zprofile" => return "shell",
+        ".gitignore" | ".gitattributes" | ".editorconfig" | ".npmrc" => return "yaml",
+        _ => {}
+    }
     match listing::extension(name).as_str() {
         "rs" => "rust",
         "py" | "pyw" => "python",
