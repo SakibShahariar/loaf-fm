@@ -413,11 +413,33 @@ pub fn copy_tree(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> {
             Message::key(MessageKey::FsopsErrorCopyIntoSelf).to_string(),
         ));
     }
-    let result = copy_tree_inner(src, dst, mon);
-    if result.is_err() {
-        let _ = remove_tree(dst);
+    match copy_tree_inner(src, dst, mon) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            // Do not hide a cleanup failure: users need to know when a partial
+            // destination may still occupy disk space or contain incomplete data.
+            match remove_tree(dst) {
+                Ok(()) => Err(error),
+                Err(cleanup) => Err(copy_cleanup_error(src, dst, error, cleanup)),
+            }
+        }
     }
-    result
+}
+
+/// Preserve the original transfer error while making a failed partial-copy
+/// cleanup actionable. The destination is intentionally named so it can be
+/// inspected or removed manually without guessing which path was left behind.
+fn copy_cleanup_error(src: &Path, dst: &Path, error: io::Error, cleanup: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!(
+            "copy from {} failed: {}; additionally could not remove incomplete destination {}: {}",
+            src.display(),
+            error,
+            dst.display(),
+            cleanup
+        ),
+    )
 }
 
 fn copy_tree_inner(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> {
@@ -908,6 +930,24 @@ mod tests {
                 self.flag.store(true, Ordering::SeqCst);
             }
         }
+    }
+
+    #[test]
+    fn cleanup_error_preserves_original_and_names_partial_destination() {
+        let src = Path::new("/media/source folder");
+        let dst = Path::new("/media/partial copy");
+        let error = copy_cleanup_error(
+            src,
+            dst,
+            io::Error::from_raw_os_error(libc::ENOSPC),
+            io::Error::from_raw_os_error(libc::EACCES),
+        );
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        let message = error.to_string();
+        assert!(message.contains("/media/source folder"), "{message}");
+        assert!(message.contains("/media/partial copy"), "{message}");
+        assert!(message.contains("os error 28"), "{message}");
+        assert!(message.contains("os error 13"), "{message}");
     }
 
     #[test]
