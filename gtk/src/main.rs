@@ -1019,8 +1019,10 @@ fn build_ui(app: &adw::Application) {
                 let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
                 if let Some(target) = target {
                     trash_selected(&target, &nav, &list, &entry, &status_label);
-                    return gtk::glib::Propagation::Stop;
                 }
+                // Never fall through to the window shortcut handler: it
+                // would otherwise act on the primary pane's selection.
+                return gtk::glib::Propagation::Stop;
             }
             if key == gtk::gdk::Key::space && !editing_text {
                 let target = selected_preview_path(&nav);
