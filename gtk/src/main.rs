@@ -197,6 +197,16 @@ fn build_ui(app: &adw::Application) {
         );
     }
 
+    if let Some(directory) = path.parent().filter(|directory| {
+        directory.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("loaf-archive-preview-"))
+    }) {
+        let cleanup = directory.to_path_buf();
+        preview.connect_close_request(move |_| {
+            let _ = std::fs::remove_dir_all(&cleanup);
+            gtk::glib::Propagation::Proceed
+        });
+    }
+
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::HeaderBar::new();
 
@@ -3074,7 +3084,7 @@ fn preview_archive_member_with_password(
         match receiver.try_recv() {
             Ok(Ok(output)) => {
                 progress.close();
-                show_quick_look(&parent, &output);
+                show_quick_look_internal(&parent, &output, true);
                 gtk::glib::ControlFlow::Break
             }
             Ok(Err(loaf_core::archive::ArchiveError::NeedPassword)) => {
@@ -3455,6 +3465,10 @@ fn preview_mime_type(path: &Path) -> String {
 }
 
 fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
+    show_quick_look_internal(parent, path, false);
+}
+
+fn show_quick_look_internal(parent: &impl IsA<gtk::Window>, path: &Path, back_to_archive: bool) {
     if parse_archive_location(path).is_some() {
         preview_archive_member(parent.upcast_ref(), path);
         return;
@@ -3473,6 +3487,22 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
     title.add_css_class("title");
     title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     header.set_title_widget(Some(&title));
+    if back_to_archive {
+        let back = gtk::Button::with_label("Back to Archive");
+        back.set_icon_name("go-previous-symbolic");
+        back.set_tooltip_text(Some("Return to the archive preview"));
+        let preview = preview.downgrade();
+        let parent_window = parent.upcast_ref::<gtk::Window>().downgrade();
+        back.connect_clicked(move |_| {
+            if let Some(preview) = preview.upgrade() {
+                preview.close();
+            }
+            if let Some(parent) = parent_window.upgrade() {
+                parent.present();
+            }
+        });
+        header.pack_start(&back);
+    }
     let close = gtk::Button::from_icon_name("window-close-symbolic");
     close.set_tooltip_text(Some("Close preview"));
     {
