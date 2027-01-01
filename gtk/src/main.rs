@@ -2640,7 +2640,9 @@ fn build_ui(app: &adw::Application) {
                 return;
             }
             let already_listed = loaf_core::xdg::default_places().iter()
-                .any(|place| PathBuf::from(&place.path) == current);
+                .any(|place| PathBuf::from(&place.path) == current)
+                || loaf_core::xdg::bookmarks().iter()
+                    .any(|bookmark| bookmark.path().as_deref() == Some(current.as_path()));
             if already_listed {
                 status_label.set_text("This folder is already in the sidebar");
                 return;
@@ -8147,6 +8149,7 @@ fn append_sidebar_place(
     row.set_child(Some(&button));
     sidebar.append(&row);
     let location = location.clone();
+    let bookmark_path = path.to_path_buf();
     let path = path.to_path_buf();
     button.connect_clicked(move |_| {
         location.set_text(&path.to_string_lossy());
@@ -8166,7 +8169,6 @@ fn append_sidebar_place(
         popover.set_parent(&row);
         let row_weak = row.downgrade();
         let popover_weak = popover.downgrade();
-        let bookmark_path = path.to_path_buf();
         remove.connect_clicked(move |_| {
             match loaf_core::xdg::remove_bookmark(&bookmark_path) {
                 Ok(()) => {
