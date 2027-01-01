@@ -195,6 +195,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn zoom_is_clamped_and_non_finite_values_reset_safely() {
+        let mut view = FileViewState::default();
+        view.set_zoom(0.1);
+        assert_eq!(view.zoom(), 0.5);
+        view.set_zoom(20.0);
+        assert_eq!(view.zoom(), 8.0);
+        view.set_zoom(f64::NAN);
+        assert_eq!(view.zoom(), 1.0);
+    }
+
+    #[test]
     fn cloned_tab_view_preserves_independent_presentation_settings() {
         let mut original = FileViewState::default();
         original.set_presentation(Presentation::List);
