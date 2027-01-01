@@ -7055,6 +7055,14 @@ fn is_loaf_file_clipboard(clipboard: &gtk::gdk::Clipboard) -> bool {
         && formats.contain_mime_type("x-special/gnome-copied-files")
 }
 
+fn set_navigation_zoom(nav: &Rc<RefCell<Navigation>>, zoom: f64) {
+    let mut state = nav.borrow_mut();
+    state.view.set_zoom(zoom);
+    for view in &mut state.tab_views {
+        view.set_zoom(zoom);
+    }
+}
+
 fn flatten_menu_files(
     items: &[loaf_core::xdg::MenuFile],
     prefix: &str,
