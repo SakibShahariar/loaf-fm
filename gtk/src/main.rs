@@ -296,6 +296,9 @@ fn build_ui(app: &adw::Application) {
     let scripts_button = gtk::MenuButton::with_label("Scripts");
     scripts_button.set_tooltip_text(Some("Run a Nautilus-compatible script on selected items"));
     toolbar.append(&scripts_button);
+    let bookmark_button = gtk::Button::with_label("Bookmark Folder");
+    bookmark_button.set_tooltip_text(Some("Add the current folder to the sidebar bookmarks"));
+    toolbar.append(&bookmark_button);
     let batch_rename_button = gtk::Button::with_label("Batch Rename…");
     batch_rename_button.set_tooltip_text(Some("Rename multiple selected items with a pattern or find-and-replace"));
     toolbar.append(&batch_rename_button);
@@ -370,28 +373,29 @@ fn build_ui(app: &adw::Application) {
 
     // Use the same XDG user-directory and GTK bookmark sources as the Qt
     // frontend instead of assuming English folder names under $HOME.
-    let mut places: Vec<(String, String, PathBuf)> = loaf_core::xdg::default_places()
+    let mut places: Vec<(String, String, PathBuf, bool)> = loaf_core::xdg::default_places()
         .into_iter()
         .filter_map(|place| {
             let path = PathBuf::from(place.path);
-            path.is_dir().then_some((place.system_icon, place.name, path))
+            path.is_dir().then_some((place.system_icon, place.name, path, false))
         })
         .collect();
     places.insert(1, (
         "drive-harddisk-symbolic".into(),
         "File System".into(),
         PathBuf::from("/"),
+        false,
     ));
     for bookmark in loaf_core::xdg::bookmarks() {
         if let Some(path) = bookmark.path().filter(|path| path.is_dir()) {
             if !places.iter().any(|(_, _, existing)| existing == &path) {
-                places.push(("folder-symbolic".into(), bookmark.display_name(), path));
+                places.push(("folder-symbolic".into(), bookmark.display_name(), path, true));
             }
         }
     }
-    for (icon, title, path) in places {
+    for (icon, title, path, is_bookmark) in places {
         if path.is_dir() {
-            append_sidebar_place(&sidebar, &location, &icon, &title, &path);
+            append_sidebar_place(&sidebar, &location, &icon, &title, &path, is_bookmark);
         }
     }
 
@@ -2624,6 +2628,37 @@ fn build_ui(app: &adw::Application) {
     configure_template_menu(&secondary_new_template, &window, &secondary_nav, &secondary_list, &secondary_location, &secondary_status);
     configure_scripts_menu(&scripts_button, &navigation, &status);
     configure_scripts_menu(&secondary_scripts, &secondary_nav, &secondary_status);
+    {
+        let nav = navigation.clone();
+        let sidebar = sidebar.clone();
+        let location = location.clone();
+        let status_label = status.clone();
+        bookmark_button.connect_clicked(move |_| {
+            let current = nav.borrow().current.clone();
+            if nav.borrow().trash_mode || current.to_string_lossy().starts_with("archive://") || !current.is_dir() {
+                status_label.set_text("Only real folders can be bookmarked");
+                return;
+            }
+            let already_listed = loaf_core::xdg::default_places().iter()
+                .any(|place| PathBuf::from(&place.path) == current);
+            if already_listed {
+                status_label.set_text("This folder is already in the sidebar");
+                return;
+            }
+            match loaf_core::xdg::add_bookmark(&current) {
+                Ok(()) => {
+                    append_sidebar_place(
+                        &sidebar, &location, "folder-symbolic",
+                        current.file_name().map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| current.to_string_lossy().to_string()),
+                        &current, true,
+                    );
+                    status_label.set_text("Folder bookmarked");
+                }
+                Err(error) => status_label.set_text(&format!("Could not bookmark folder: {error}")),
+            }
+        });
+    }
 
     {
         let nav = navigation.clone();
@@ -8090,6 +8125,7 @@ fn append_sidebar_place(
     icon: &str,
     title: &str,
     path: &Path,
+    is_bookmark: bool,
 ) {
     let row = gtk::ListBoxRow::new();
     row.set_tooltip_text(Some(&path.to_string_lossy()));
@@ -8116,6 +8152,47 @@ fn append_sidebar_place(
         location.set_text(&path.to_string_lossy());
         location.emit_activate();
     });
+    if is_bookmark {
+        let popover = gtk::Popover::new();
+        let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        menu.set_margin_top(6);
+        menu.set_margin_bottom(6);
+        menu.set_margin_start(6);
+        menu.set_margin_end(6);
+        let remove = gtk::Button::with_label("Remove Bookmark");
+        remove.add_css_class("flat");
+        menu.append(&remove);
+        popover.set_child(Some(&menu));
+        popover.set_parent(&row);
+        let row_weak = row.downgrade();
+        let popover_weak = popover.downgrade();
+        let bookmark_path = path.to_path_buf();
+        remove.connect_clicked(move |_| {
+            match loaf_core::xdg::remove_bookmark(&bookmark_path) {
+                Ok(()) => {
+                    if let Some(row) = row_weak.upgrade() {
+                        if let Some(parent) = row.parent().and_downcast::<gtk::ListBox>() {
+                            parent.remove(&row);
+                        }
+                    }
+                }
+                Err(_) => {}
+            }
+            if let Some(popover) = popover_weak.upgrade() {
+                popover.popdown();
+            }
+        });
+        let gesture = gtk::GestureClick::new();
+        gesture.set_button(3);
+        gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let popover_weak = popover.downgrade();
+        gesture.connect_pressed(move |_, _, _, _| {
+            if let Some(popover) = popover_weak.upgrade() {
+                popover.popup();
+            }
+        });
+        row.add_controller(gesture);
+    }
 }
 
 fn format_size(bytes: u64) -> String {
