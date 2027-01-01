@@ -506,13 +506,18 @@ pub fn remove_tree(path: &Path) -> io::Result<()> {
 /// Flushes the filesystem that holds `path` so the data is really on the
 /// device (important before a USB stick is pulled out). Failures are reported
 /// to the caller instead of being silently discarded.
+fn sync_directory(path: &Path) -> PathBuf {
+    // Use lstat semantics: a copied symlink to a directory must flush the
+    // filesystem containing the link, not the filesystem of its target.
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => path.to_path_buf(),
+        _ => path.parent().unwrap_or(path).to_path_buf(),
+    }
+}
+
 pub fn sync_filesystem(path: &Path) -> io::Result<()> {
-    let dir = if path.is_dir() {
-        path
-    } else {
-        path.parent().unwrap_or(path)
-    };
-    let f = fs::File::open(dir)?;
+    let dir = sync_directory(path);
+    let f = fs::File::open(&dir)?;
     if unsafe { libc::syncfs(f.as_raw_fd()) } < 0 {
         return check_syncfs(io::Error::last_os_error());
     }
@@ -1301,6 +1306,17 @@ mod tests {
             assert!(fs::symlink_metadata(&dst).is_err());
         }
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn sync_directory_does_not_follow_directory_symlinks() {
+        let d = tmpdir("sync-link");
+        fs::create_dir_all(d.join("target/sub")).unwrap();
+        std::os::unix::fs::symlink(d.join("target"), d.join("link")).unwrap();
+        assert_eq!(sync_directory(&d.join("target")), d.join("target"));
+        assert_eq!(sync_directory(&d.join("link")), d);
+        assert_eq!(sync_directory(&d.join("missing")), d);
         fs::remove_dir_all(&d).unwrap();
     }
 
