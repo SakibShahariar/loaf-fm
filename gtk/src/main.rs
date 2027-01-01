@@ -6669,8 +6669,14 @@ mod tests {
         assert!(directory.to_string_lossy().ends_with('/'));
         assert_eq!(
             parse_archive_location(&directory),
-            Some((archive, "nested/folder".into()))
+            Some((archive.clone(), "nested/folder".into()))
         );
+        let parent = parent_location(&directory).unwrap();
+        assert_eq!(
+            parse_archive_location(&parent),
+            Some((archive.clone(), "nested".into()))
+        );
+        assert!(parent_location(&root).is_none());
     }
 
     #[test]
