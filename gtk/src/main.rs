@@ -1,3 +1,5 @@
+mod disk_usage;
+
 use adw::prelude::*;
 use gtk::gio::prelude::InputStreamExt;
 use std::cell::{Cell, RefCell};
