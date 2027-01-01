@@ -12354,6 +12354,16 @@ mod tests {
         assert!(!truncated);
     }
 
+        #[test]
+    fn office_spreadsheet_colors_only_accept_safe_hex_values() {
+        assert_eq!(safe_office_color(&serde_json::json!("#123abc")), Some("#123abc"));
+        assert_eq!(safe_office_color(&serde_json::json!("#12345678")), Some("#12345678"));
+        assert_eq!(safe_office_color(&serde_json::json!("red")), None);
+        assert_eq!(safe_office_color(&serde_json::json!("#fff")), None);
+        assert_eq!(safe_office_color(&serde_json::json!("#123456; background: url(x)")), None);
+    }
+
+
     fn epub_html_preview_preserves_rich_text_and_escapes_content() {
         let markup = epub_html_to_pango(
             "<h1>Chapter &amp; One</h1><p>Hello <strong>reader</strong> &lt;safe&gt;.</p><pre>let x = 1;</pre><img src=\"cover.jpg\" alt=\"Cover art\"/>"
