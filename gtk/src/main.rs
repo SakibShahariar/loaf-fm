@@ -3951,8 +3951,12 @@ fn render_files(
         star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
         menu.append(&star_button);
         let rename_button = gtk::Button::with_label("Rename…");
+    let create_link_button = gtk::Button::with_label("Create Symbolic Link");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
+        let create_link_button = gtk::Button::with_label("Create Symbolic Link");
+        create_link_button.add_css_class("flat");
+        menu.append(&create_link_button);
         let copy_button = gtk::Button::with_label("Copy to…");
         copy_button.add_css_class("flat");
         menu.append(&copy_button);
@@ -3970,7 +3974,7 @@ fn render_files(
         menu.append(&delete_forever_button);
         let in_trash = nav.borrow().trash_mode;
         let in_archive = nav.borrow().current.to_string_lossy().starts_with("archive://");
-        for button in [&rename_button, &copy_button, &move_button, &trash_button] {
+        for button in [&rename_button, &create_link_button, &copy_button, &move_button, &trash_button] {
             button.set_visible(!in_trash && !in_archive);
         }
         restore_button.set_visible(in_trash);
@@ -4121,7 +4125,18 @@ fn render_files(
             }
         });
 
-        let rename_target = target.clone();
+        let link_target = target.clone();
+    let link_nav = nav_weak.clone();
+    let link_list = list_weak.clone();
+    let link_location = location_ref.clone();
+    let link_status = status_ref.clone();
+    create_link_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (link_nav.upgrade(), link_list.upgrade()) {
+            create_symbolic_link(&link_target, &nav, &list, &link_location, &link_status);
+        }
+    });
+
+    let rename_target = target.clone();
         let rename_nav = nav_weak.clone();
         let rename_list = list_weak.clone();
         let rename_window = window_weak.clone();
@@ -4433,18 +4448,19 @@ fn attach_grid_actions(
     let star_button = gtk::Button::with_label(if already_starred { "Remove from Starred" } else { "Add to Starred" });
     star_button.set_visible(!nav.borrow().trash_mode && !nav.borrow().current.to_string_lossy().starts_with("archive://"));
     let rename_button = gtk::Button::with_label("Rename…");
+    let create_link_button = gtk::Button::with_label("Create Symbolic Link");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
     let restore_button = gtk::Button::with_label("Restore");
     let delete_forever_button = gtk::Button::with_label("Delete Permanently");
-    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
+    for button in [&properties_button, &browse_archive_button, &open_with_button, &extract_here_button, &extract_folder_button, &create_archive_button, &star_button, &rename_button, &create_link_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
     let in_trash = nav.borrow().trash_mode;
     let in_archive = nav.borrow().current.to_string_lossy().starts_with("archive://");
-    for button in [&rename_button, &copy_button, &move_button, &trash_button] {
+    for button in [&rename_button, &create_link_button, &copy_button, &move_button, &trash_button] {
         button.set_visible(!in_trash && !in_archive);
     }
     restore_button.set_visible(in_trash);
@@ -4616,6 +4632,17 @@ fn attach_grid_actions(
     delete_forever_button.connect_clicked(move |_| {
         if let (Some(nav), Some(list)) = (delete_nav.upgrade(), delete_list.upgrade()) {
             run_trash_item_action(&delete_target, false, &nav, &list, &delete_location, &delete_status);
+        }
+    });
+
+    let link_target = target.clone();
+    let link_nav = nav_weak.clone();
+    let link_list = list_weak.clone();
+    let link_location = location_ref.clone();
+    let link_status = status_ref.clone();
+    create_link_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (link_nav.upgrade(), link_list.upgrade()) {
+            create_symbolic_link(&link_target, &nav, &list, &link_location, &link_status);
         }
     });
 
@@ -5912,6 +5939,70 @@ fn show_rename_dialog(
     dialog.present();
 }
 
+fn create_symbolic_link(
+    source: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let directory = nav.borrow().current.clone();
+    if nav.borrow().trash_mode || directory.to_string_lossy().starts_with("archive://")
+        || directory == Path::new("recent://") || directory == Path::new("starred://")
+    {
+        status.set_text("Creating links is not available in this view");
+        return;
+    }
+    let Some(file_name) = source.file_name() else {
+        status.set_text("Could not determine the selected item's name");
+        return;
+    };
+    let link_name = format!("{} (link)", file_name.to_string_lossy());
+    let destination = loaf_core::fsops::unique_name(&directory, &link_name);
+    let source = source.to_path_buf();
+    let shown_name = destination.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    status.set_text("Creating symbolic link…");
+    std::thread::spawn(move || {
+        #[cfg(unix)]
+        let result = std::os::unix::fs::symlink(&source, &destination);
+        #[cfg(not(unix))]
+        let result: std::io::Result<()> = Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "symbolic links are not supported on this platform",
+        ));
+        let _ = sender.send(result);
+    });
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        match receiver.try_recv() {
+            Ok(Ok(())) => {
+                if nav.borrow().current == directory {
+                    populate_files(&list, &directory, &nav, &location, &status);
+                    status.set_text(&format!("Created symbolic link “{shown_name}”"));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                if nav.borrow().current == directory {
+                    status.set_text(&format!("Could not create symbolic link: {error}"));
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                if nav.borrow().current == directory {
+                    status.set_text("Symbolic link creation stopped unexpectedly");
+                }
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn valid_new_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -7041,7 +7132,7 @@ mod tests {
 
     #[test]
     fn new_file_name_validation_rejects_paths_and_special_components() {
-        for invalid in ["", ".", "..", "nested/file.txt", r"nested\\file.txt", "bad\\0name"] {
+        for invalid in ["", ".", "..", "nested/file.txt", r"nested\\file.txt", "bad\0name"] {
             assert!(!valid_new_file_name(invalid), "accepted invalid name: {invalid:?}");
         }
         for valid in ["notes.txt", "name with spaces.md", "বাংলা.txt", ".hidden"] {
