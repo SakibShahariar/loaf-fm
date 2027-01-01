@@ -4169,7 +4169,6 @@ fn show_open_with_dialog(
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
-    let status = status.clone();
     for app in apps {
         let row = gtk::ListBoxRow::new();
         let button = gtk::Button::with_label(&app.display_name());
@@ -4190,7 +4189,7 @@ fn show_open_with_dialog(
                     status.set_text(&format!("Could not set default application: {error}"));
                 }
             }
-            let files: Vec<gtk::gio::File> = paths.iter().map(gtk::gio::File::for_path).collect();
+            let files: Vec<gtk::gio::File> = paths.iter().map(|path| gtk::gio::File::for_path(path)).collect();
             match app.launch(&files, None::<&gtk::gio::AppLaunchContext>) {
                 Ok(()) => status.set_text(&format!("Opened with {}", app.display_name())),
                 Err(error) => status.set_text(&format!("Could not launch application: {error}")),
