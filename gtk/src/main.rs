@@ -157,6 +157,14 @@ fn build_ui(app: &adw::Application) {
     }));
 
     let file_clipboard: Rc<RefCell<Option<FileClipboard>>> = Rc::new(RefCell::new(None));
+    if let Some(display) = gtk::gdk::Display::default() {
+        let clipboard_state = file_clipboard.clone();
+        display.clipboard().connect_changed(move |system_clipboard| {
+            if !system_clipboard.is_local() {
+                clipboard_state.borrow_mut().take();
+            }
+        });
+    }
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -7631,5 +7639,37 @@ mod tests {
         assert_eq!(std::fs::metadata(root.join("nested/file")).unwrap().permissions().mode() & 0o777, 0o700);
         assert!(std::fs::symlink_metadata(link).unwrap().file_type().is_symlink());
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::*;
+
+    #[test]
+    fn parses_gnome_cut_clipboard_and_decodes_uris() {
+        let parsed = parse_file_clipboard_payload(
+            "x-special/gnome-copied-files",
+            "cut\\nfile:///tmp/My%20Folder\\nfile:///tmp/second\\n",
+        ).expect("valid GNOME file clipboard");
+        assert!(parsed.cut);
+        assert_eq!(parsed.paths, vec![PathBuf::from("/tmp/My Folder"), PathBuf::from("/tmp/second")]);
+    }
+
+    #[test]
+    fn parses_uri_list_as_copy_and_deduplicates_paths() {
+        let parsed = parse_file_clipboard_payload(
+            "text/uri-list",
+            "# comment\\r\\nfile:///tmp/a\\r\\nfile:///tmp/a\\r\\nfile:///tmp/b\\r\\n",
+        ).expect("valid URI list");
+        assert!(!parsed.cut);
+        assert_eq!(parsed.paths, vec![PathBuf::from("/tmp/a"), PathBuf::from("/tmp/b")]);
+    }
+
+    #[test]
+    fn rejects_non_file_clipboard_data() {
+        assert!(parse_file_clipboard_payload("x-special/gnome-copied-files", "move\\nfile:///tmp/a\\n").is_none());
+        assert!(parse_file_clipboard_payload("text/uri-list", "https://example.com/file").is_none());
     }
 }
