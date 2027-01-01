@@ -3299,13 +3299,15 @@ fn transfer_between_panes(
                 gtk::glib::ControlFlow::Continue
             }
             Ok((outcome, _bytes, _count, completed, failed, skipped, first_error)) => {
-                if completed > 0 {
-                    let target_path = target_nav.borrow().current.clone();
-                    populate_files(&target_list, &target_path, &target_nav, &target_location, &target_status);
-                    if is_move {
-                        let source_path = source_nav.borrow().current.clone();
-                        populate_files(&source_list, &source_path, &source_nav, &source_location, &source_status);
-                    }
+                // A failed or cancelled operation can still leave recoverable
+                // filesystem changes (for example, cleanup itself may fail).
+                // Refresh both affected panes after every completed attempt,
+                // not only after an item was counted as successful.
+                let target_path = target_nav.borrow().current.clone();
+                populate_files(&target_list, &target_path, &target_nav, &target_location, &target_status);
+                if is_move {
+                    let source_path = source_nav.borrow().current.clone();
+                    populate_files(&source_list, &source_path, &source_nav, &source_location, &source_status);
                 }
                 let first_error = first_error.or(measurement_warning.clone());
                 let verb = if is_move { "Moved" } else { "Copied" };
