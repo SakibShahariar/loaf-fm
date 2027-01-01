@@ -4258,6 +4258,194 @@ fn apply_permissions(path: &Path, mode: u32, recursive: bool) -> Result<(usize, 
     }
 }
 
+fn show_create_archive_dialog(
+    parent: &gtk::Window,
+    items: &[PathBuf],
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let Some(first) = items.first() else { return };
+    let directory = first.parent().unwrap_or(Path::new("/")).to_path_buf();
+    if items.iter().any(|item| item.parent() != Some(directory.as_path())) {
+        status.set_text("Archive creation currently requires items from the same folder");
+        return;
+    }
+    let default_name = if items.len() == 1 {
+        first.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into())
+    } else {
+        "Archive".into()
+    };
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Create Archive")
+        .default_width(460)
+        .build();
+    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+    dialog.add_button("Create", gtk::ResponseType::Accept);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(14);
+    content.set_margin_bottom(14);
+    content.set_margin_start(16);
+    content.set_margin_end(16);
+    content.append(&gtk::Label::new(Some("Archive name")));
+    let name = gtk::Entry::builder().text(&default_name).build();
+    content.append(&name);
+    content.append(&gtk::Label::new(Some("Format")));
+    let format = gtk::DropDown::from_strings(&[
+        "ZIP", "Encrypted ZIP", "7-Zip", "Tar", "Tar.GZ", "Tar.XZ", "Tar.BZ2",
+    ]);
+    content.append(&format);
+    let password = gtk::PasswordEntry::new();
+    password.set_show_peek_icon(true);
+    password.set_placeholder_text(Some("Optional password"));
+    content.append(&password);
+    let note = gtk::Label::new(Some("Encrypted ZIP and 7-Zip use the password field. Other formats ignore it."));
+    note.add_css_class("dim-label");
+    note.set_wrap(true);
+    content.append(&note);
+    let error = gtk::Label::new(None);
+    error.add_css_class("error");
+    error.set_xalign(0.0);
+    error.set_wrap(true);
+    content.append(&error);
+    dialog.content_area().append(&content);
+
+    let items = items.to_vec();
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    let parent = parent.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response != gtk::ResponseType::Accept {
+            dialog.close();
+            return;
+        }
+        let base = name.text().trim().to_string();
+        if base.is_empty() || base == "." || base == ".." || base.contains('/') || base.contains('\\0') {
+            error.set_text("Enter a valid archive name");
+            return;
+        }
+        let (format_name, extension) = match format.selected() {
+            1 => ("zip_encrypted", ".zip"),
+            2 => ("7z", ".7z"),
+            3 => ("tar", ".tar"),
+            4 => ("tar.gz", ".tar.gz"),
+            5 => ("tar.xz", ".tar.xz"),
+            6 => ("tar.bz2", ".tar.bz2"),
+            _ => ("zip", ".zip"),
+        };
+        let archive_name = if base.to_lowercase().ends_with(extension) {
+            base
+        } else {
+            format!("{base}{extension}")
+        };
+        let archive_path = directory.join(archive_name);
+        if std::fs::symlink_metadata(&archive_path).is_ok() {
+            error.set_text("An item with that name already exists");
+            return;
+        }
+        let password = password.text().to_string();
+        let format_name = format_name.to_string();
+        let items = items.clone();
+        dialog.close();
+        run_archive_compress(
+            &parent,
+            &archive_path,
+            &items,
+            &format_name,
+            &password,
+            &nav,
+            &list,
+            &location,
+            &status,
+        );
+    });
+    dialog.present();
+}
+
+fn run_archive_compress(
+    parent: &gtk::Window,
+    archive_path: &Path,
+    items: &[PathBuf],
+    format: &str,
+    password: &str,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let archive_path = archive_path.to_path_buf();
+    let items = items.to_vec();
+    let format = format.to_string();
+    let password = password.to_string();
+    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let progress = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(false)
+        .title("Creating Archive…")
+        .default_width(360)
+        .build();
+    let message = gtk::Label::new(Some("Compressing selected items…"));
+    message.set_margin_top(16);
+    message.set_margin_bottom(16);
+    message.set_margin_start(16);
+    message.set_margin_end(16);
+    progress.content_area().append(&message);
+    progress.add_button("Cancel", gtk::ResponseType::Cancel);
+    let cancel = cancelled.clone();
+    let message_for_cancel = message.clone();
+    progress.connect_response(move |_, response| {
+        if response == gtk::ResponseType::Cancel {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            message_for_cancel.set_text("Cancelling archive creation…");
+        }
+    });
+    progress.present();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let cancelled_worker = cancelled.clone();
+    let worker_archive = archive_path.clone();
+    let worker_items = items.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(loaf_core::archive::compress(
+            &worker_archive,
+            &worker_items,
+            &format,
+            &password,
+            &|| cancelled_worker.load(std::sync::atomic::Ordering::Relaxed),
+        ));
+    });
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    let directory = archive_path.parent().unwrap_or(Path::new("/")).to_path_buf();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+        match receiver.try_recv() {
+            Ok(Ok(())) => {
+                progress.close();
+                populate_files(&list, &directory, &nav, &location, &status);
+                status.set_text(&format!("Created {}", archive_path.file_name().unwrap_or_default().to_string_lossy()));
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                progress.close();
+                status.set_text(&format!("Archive creation failed: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                progress.close();
+                status.set_text("Archive creation stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn show_archive_password_dialog(
     parent: &gtk::Window,
     archive_path: PathBuf,
