@@ -1092,6 +1092,11 @@ fn build_ui(app: &adw::Application) {
     files_scroll.add_controller(current_folder_drop_target(&navigation, &file_list, &location, &status));
     grid_scroll.add_controller(current_folder_drop_target(&navigation, &file_list, &location, &status));
     secondary_list_scroll.add_controller(current_folder_drop_target(&secondary_nav, &secondary_list, &secondary_location, &secondary_status));
+    attach_trash_drop_target(
+        &sidebar_trash_button,
+        &navigation, &file_list, &location, &status,
+        &secondary_nav, &secondary_list, &secondary_location, &secondary_status,
+    );
     {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -4068,6 +4073,105 @@ fn current_folder_drop_target(
         true
     });
     target
+}
+
+
+fn attach_trash_drop_target(
+    button: &gtk::Button,
+    primary_nav: &Rc<RefCell<Navigation>>,
+    primary_list: &gtk::ListBox,
+    primary_entry: &gtk::Entry,
+    primary_status: &gtk::Label,
+    secondary_nav: &Rc<RefCell<Navigation>>,
+    secondary_list: &gtk::ListBox,
+    secondary_entry: &gtk::Entry,
+    secondary_status: &gtk::Label,
+) {
+    let target = gtk::DropTarget::new(
+        gtk::gdk::FileList::static_type(),
+        gtk::gdk::DragAction::COPY,
+    );
+    let primary_nav = Rc::downgrade(primary_nav);
+    let primary_list = primary_list.downgrade();
+    let primary_entry = primary_entry.clone();
+    let primary_status = primary_status.clone();
+    let secondary_nav = Rc::downgrade(secondary_nav);
+    let secondary_list = secondary_list.downgrade();
+    let secondary_entry = secondary_entry.clone();
+    let secondary_status = secondary_status.clone();
+    target.connect_drop(move |_, value, _, _| {
+        let Ok(files) = value.get::<gtk::gdk::FileList>() else { return false };
+        let paths = files.files().into_iter()
+            .filter_map(|file| file.path())
+            .filter(|path| std::fs::symlink_metadata(path).is_ok())
+            .collect::<Vec<_>>();
+        if paths.is_empty() { return false; }
+        let mut unique = paths.clone();
+        unique.sort();
+        unique.dedup();
+        let total = unique.len();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        primary_status.set_text("Moving dropped items to Trash…");
+        std::thread::spawn(move || {
+            let mut moved = 0usize;
+            let mut failed = 0usize;
+            let mut first_error = None;
+            let mut affected_parents = std::collections::HashSet::<PathBuf>::new();
+            for path in unique {
+                if path.to_string_lossy().starts_with("archive://") { failed += 1; continue; }
+                let parent = path.parent().map(Path::to_path_buf);
+                match loaf_core::trash::trash(&path) {
+                    Ok(_) => {
+                        moved += 1;
+                        if let Some(parent) = parent { affected_parents.insert(parent); }
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        if first_error.is_none() {
+                            first_error = Some(format!("{}: {error}", path.display()));
+                        }
+                    }
+                }
+            }
+            let _ = sender.send((moved, failed, affected_parents, first_error));
+        });
+        let primary_nav = primary_nav.clone();
+        let primary_list = primary_list.clone();
+        let primary_entry = primary_entry.clone();
+        let primary_status = primary_status.clone();
+        let secondary_nav = secondary_nav.clone();
+        let secondary_list = secondary_list.clone();
+        let secondary_entry = secondary_entry.clone();
+        let secondary_status = secondary_status.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+            match receiver.try_recv() {
+                Ok((moved, failed, affected, error)) => {
+                    if let (Some(nav), Some(list)) = (primary_nav.upgrade(), primary_list.upgrade()) {
+                        let current = nav.borrow().current.clone();
+                        if affected.contains(&current) {
+                            populate_files(&list, &current, &nav, &primary_entry, &primary_status);
+                        }
+                    }
+                    if let (Some(nav), Some(list)) = (secondary_nav.upgrade(), secondary_list.upgrade()) {
+                        let current = nav.borrow().current.clone();
+                        if affected.contains(&current) {
+                            populate_files(&list, &current, &nav, &secondary_entry, &secondary_status);
+                        }
+                    }
+                    let message = format!("Moved {moved} of {total} dropped item(s) to Trash; {failed} failed");
+                    primary_status.set_text(&error.map(|detail| format!("{message}: {detail}")).unwrap_or(message));
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    primary_status.set_text("Moving dropped items to Trash stopped unexpectedly");
+                    gtk::glib::ControlFlow::Break
+                }
+            }
+        });
+        true
+    });
+    button.add_controller(target);
 }
 
 fn render_files(
