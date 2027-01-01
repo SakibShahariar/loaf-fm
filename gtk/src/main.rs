@@ -8426,6 +8426,7 @@ fn start_transfer_with_progress(
     let total = transfers.len();
     let monitor = GtkTransferMonitor::new();
     let worker_monitor = monitor.clone();
+    let icon_transfers = transfers.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let sources: Vec<PathBuf> = transfers.iter().map(|(source, _)| source.clone()).collect();
@@ -8571,6 +8572,13 @@ fn start_transfer_with_progress(
             }
             Ok((outcome, _bytes, completed, failed, first_error)) => {
                 let was_cancelled = outcome == "cancelled";
+                if is_move {
+                    for (source, destination) in &icon_transfers {
+                        if !source.exists() && destination.exists() {
+                            let _ = move_custom_icon_mapping(source, destination);
+                        }
+                    }
+                }
                 on_complete(completed, failed, skipped, was_cancelled, first_error.or(measurement_warning.clone()));
                 progress_window.close();
                 gtk::glib::ControlFlow::Break
