@@ -10945,12 +10945,12 @@ mod checksum_verification_tests {
 
     #[test]
     fn phosphor_icon_specs_validate_glyph_weight_and_color() {
-        assert!(parse_phosphor_icon_spec(r#"{"kind":"glyph","name":"house","color":"#5e5ce6","weight":"regular"}"#).is_some());
-        assert!(parse_phosphor_icon_spec(r#"{"kind":"glyph","name":"house","color":"#ABCDEF","weight":"duotone"}"#).is_some());
-        assert!(parse_phosphor_icon_spec(r#"{"kind":"glyph","name":"house","color":"#5e5ce6","weight":"ultra"}"#).is_none());
-        assert!(parse_phosphor_icon_spec(r#"{"kind":"glyph","name":"house","color":"blue","weight":"regular"}"#).is_none());
-        assert!(parse_phosphor_icon_spec(r#"{"kind":"glyph","name":"not-a-glyph","color":"#5e5ce6","weight":"regular"}"#).is_none());
-        assert!(parse_phosphor_icon_spec(r#"{"kind":"theme","name":"house"}"#).is_none());
+        assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"house","color":"#5e5ce6","weight":"regular"}"##).is_some());
+        assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"house","color":"#ABCDEF","weight":"duotone"}"##).is_some());
+        assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"house","color":"#5e5ce6","weight":"ultra"}"##).is_none());
+        assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"house","color":"blue","weight":"regular"}"##).is_none());
+        assert!(parse_phosphor_icon_spec(r##"{"kind":"glyph","name":"not-a-glyph","color":"#5e5ce6","weight":"regular"}"##).is_none());
+        assert!(parse_phosphor_icon_spec(r##"{"kind":"theme","name":"house"}"##).is_none());
     }
 
     #[test]
