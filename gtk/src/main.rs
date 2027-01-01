@@ -913,6 +913,7 @@ fn build_ui(app: &adw::Application) {
         let copy_other = secondary_copy_other.clone();
         let move_other = secondary_move_other.clone();
         let seed = tab_seed.clone();
+        let parent_window = window.downgrade();
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
@@ -956,6 +957,24 @@ fn build_ui(app: &adw::Application) {
             {
                 hidden_toggle.set_active(!hidden_toggle.is_active());
                 return gtk::glib::Propagation::Stop;
+            }
+            let editing_text = parent_window.upgrade()
+                .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>());
+            if key == gtk::gdk::Key::F2 && !editing_text {
+                let selected = nav.borrow().view.selected_paths().clone();
+                if selected.len() == 1 {
+                    if let (Some(parent), Some(path)) = (parent_window.upgrade(), selected.iter().next()) {
+                        show_rename_dialog(&parent, path, &nav, &list, &entry, &status_label);
+                    }
+                }
+                return gtk::glib::Propagation::Stop;
+            }
+            if key == gtk::gdk::Key::Delete && !editing_text {
+                if let Some(target) = nav.borrow().view.selected_paths().iter().next().cloned() {
+                    trash_selected(&target, &nav, &list, &entry, &status_label);
+                    return gtk::glib::Propagation::Stop;
+                }
             }
             if key == gtk::gdk::Key::F5 {
                 let path = nav.borrow().current.clone();
@@ -1634,6 +1653,29 @@ fn build_ui(app: &adw::Application) {
                 list.unselect_all();
                 grid.unselect_all();
                 gtk::glib::Propagation::Stop
+            } else if key == gtk::gdk::Key::F2
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+            {
+                let selected = nav.borrow().view.selected_paths().clone();
+                if selected.len() == 1 {
+                    if let (Some(parent), Some(path)) = (parent_window.upgrade(), selected.iter().next()) {
+                        show_rename_dialog(&parent, path, &nav, &list, &location_entry, &status_label);
+                    }
+                }
+                gtk::glib::Propagation::Stop
+            } else if key == gtk::gdk::Key::Delete
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+            {
+                if let Some(target) = nav.borrow().view.selected_paths().iter().next().cloned() {
+                    trash_selected(&target, &nav, &list, &location_entry, &status_label);
+                    gtk::glib::Propagation::Stop
+                } else {
+                    gtk::glib::Propagation::Proceed
+                }
             } else if key == gtk::gdk::Key::space
                 && !parent_window.upgrade().and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent)).is_some_and(|focus| {
                     focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>()
