@@ -3581,7 +3581,7 @@ fn batch_rename_preview(
             if !targets.insert(target.clone()) {
                 return Err(format!("Several items would be renamed to {new_name}"));
             }
-            if target.exists() && !sources.contains(&target) {
+            if std::fs::symlink_metadata(&target).is_ok() && !sources.contains(&target) {
                 return Err(format!("An item named {new_name} already exists"));
             }
             pairs.push((path.clone(), target.clone()));
@@ -3720,13 +3720,6 @@ fn show_batch_rename_dialog(
         let refresh = refresh_preview.clone();
         checkbox.connect_toggled(move |_| refresh());
     }
-    let mode_rows = [
-        find_row.clone().upcast::<gtk::Widget>(),
-        use_regex.clone().upcast::<gtk::Widget>(),
-        match_case.clone().upcast::<gtk::Widget>(),
-        pattern_row.clone().upcast::<gtk::Widget>(),
-        case_mode.clone().upcast::<gtk::Widget>(),
-    ];
     let update_visibility = {
         let mode = mode.clone();
         let find_row = find_row.clone();
@@ -3753,13 +3746,15 @@ fn show_batch_rename_dialog(
     let location = location.clone();
     let status = status.clone();
     let dialog_ref = dialog.clone();
+    let rename_button_callback = rename_button.clone();
+    let error_label_callback = error_label.clone();
     rename_button.connect_clicked(move |_| {
         let pairs = preview_pairs.borrow().clone();
         if pairs.is_empty() {
             return;
         }
-        rename_button.set_sensitive(false);
-        error_label.set_text("Renaming…");
+        rename_button_callback.set_sensitive(false);
+        error_label_callback.set_text("Renaming…");
         let (sender, receiver) = std::sync::mpsc::channel::<Result<(), String>>();
         std::thread::spawn(move || {
             let _ = sender.send(loaf_core::fsops::batch_rename_pairs(&pairs));
@@ -3769,7 +3764,7 @@ fn show_batch_rename_dialog(
         let location = location.clone();
         let status = status.clone();
         let dialog = dialog_ref.clone();
-        let error_label = error_label.clone();
+        let error_label = error_label_callback.clone();
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
             match receiver.try_recv() {
                 Ok(Ok(())) => {
