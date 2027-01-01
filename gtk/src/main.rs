@@ -3517,7 +3517,7 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 parent.append(&label);
             }
             Block::Text { html } => {
-                let label = markdown_label(html);
+                let label = markdown_label(html, scale);
                 parent.append(&label);
             }
             Block::Code { lang, text } => {
@@ -3556,7 +3556,7 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 }
                 for (row, values) in rows.iter().enumerate() {
                     for (column, cell) in values.iter().enumerate() {
-                        let label = markdown_label(cell);
+                        let label = markdown_label(cell, scale);
                         grid.attach(&label, column as i32, (row + 1) as i32, 1, 1);
                     }
                 }
