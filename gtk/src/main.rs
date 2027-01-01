@@ -971,7 +971,8 @@ fn build_ui(app: &adw::Application) {
                 return gtk::glib::Propagation::Stop;
             }
             if key == gtk::gdk::Key::Delete && !editing_text {
-                if let Some(target) = nav.borrow().view.selected_paths().iter().next().cloned() {
+                let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
+                if let Some(target) = target {
                     trash_selected(&target, &nav, &list, &entry, &status_label);
                     return gtk::glib::Propagation::Stop;
                 }
@@ -1670,7 +1671,8 @@ fn build_ui(app: &adw::Application) {
                     .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
                     .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
             {
-                if let Some(target) = nav.borrow().view.selected_paths().iter().next().cloned() {
+                let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
+                if let Some(target) = target {
                     trash_selected(&target, &nav, &list, &location_entry, &status_label);
                     gtk::glib::Propagation::Stop
                 } else {
