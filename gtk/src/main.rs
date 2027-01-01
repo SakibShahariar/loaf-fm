@@ -2819,6 +2819,32 @@ fn is_previewable_image(name: &str) -> bool {
     )
 }
 
+const QUICK_LOOK_TEXT_BYTES: u64 = 256 * 1024;
+
+fn decode_text_preview(bytes: &[u8], total_len: u64) -> Result<(String, bool), &'static str> {
+    if bytes.iter().take(8192).any(|byte| *byte == 0) {
+        return Err("This file appears to contain binary data");
+    }
+    let mut end = bytes.len();
+    if let Err(error) = std::str::from_utf8(bytes) {
+        if error.error_len().is_none() {
+            end = error.valid_up_to();
+        }
+    }
+    Ok((String::from_utf8_lossy(&bytes[..end]).into_owned(), total_len > QUICK_LOOK_TEXT_BYTES))
+}
+
+fn read_text_preview(path: &Path) -> Result<(String, bool), String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let total_len = file.metadata().map_err(|error| error.to_string())?.len();
+    let mut bytes = Vec::with_capacity(QUICK_LOOK_TEXT_BYTES.min(total_len) as usize);
+    file.take(QUICK_LOOK_TEXT_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    decode_text_preview(&bytes, total_len).map_err(str::to_string)
+}
+
 fn is_previewable_text(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     matches!(
@@ -3121,10 +3147,9 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         body.append(&picture);
     } else {
         let text_file = is_previewable_text(name);
-        let metadata = std::fs::metadata(path).ok();
-        if text_file && metadata.as_ref().is_some_and(|meta| meta.len() <= 1024 * 1024) {
-            match std::fs::read_to_string(path) {
-                Ok(contents) => {
+        if text_file {
+            match read_text_preview(path) {
+                Ok((contents, truncated)) => {
                     let text = gtk::TextView::new();
                     text.set_editable(false);
                     text.set_cursor_visible(false);
@@ -3137,16 +3162,20 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
                         .child(&text)
                         .build();
                     body.append(&scroll);
+                    if truncated {
+                        let note = gtk::Label::new(Some("Preview truncated after the first 256 KiB"));
+                        note.add_css_class("dim-label");
+                        note.set_halign(gtk::Align::Start);
+                        body.append(&note);
+                    }
                 }
-                Err(_) => append_quick_look_fallback(&body, path, "Text preview is unavailable"),
+                Err(error) => append_quick_look_fallback(&body, path, &error),
             }
         } else {
             let message = if path.is_dir() {
                 "Folder preview"
             } else if image_file {
                 "Image preview is limited to files up to 32 MiB"
-            } else if text_file {
-                "Text preview is limited to files up to 1 MiB"
             } else {
                 "No inline preview is available for this file type"
             };
@@ -11892,6 +11921,18 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn text_quick_look_matches_qt_head_limit_and_binary_detection() {
+        let sample = vec![b'a'; QUICK_LOOK_TEXT_BYTES as usize + 1];
+        let (text, truncated) = decode_text_preview(&sample[..QUICK_LOOK_TEXT_BYTES as usize], QUICK_LOOK_TEXT_BYTES + 1).unwrap();
+        assert_eq!(text.len(), QUICK_LOOK_TEXT_BYTES as usize);
+        assert!(truncated);
+        assert!(decode_text_preview(b"hello\0world", 11).is_err());
+        let (text, truncated) = decode_text_preview(b"hello", 5).unwrap();
+        assert_eq!(text, "hello");
+        assert!(!truncated);
+    }
+
     fn epub_html_preview_preserves_rich_text_and_escapes_content() {
         let markup = epub_html_to_pango(
             "<h1>Chapter &amp; One</h1><p>Hello <strong>reader</strong> &lt;safe&gt;.</p><pre>let x = 1;</pre><img src=\"cover.jpg\" alt=\"Cover art\"/>"
