@@ -3077,6 +3077,168 @@ fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
     });
 }
 
+fn render_archive_preview_directory(
+    list: &gtk::ListBox,
+    entries: Rc<Vec<loaf_core::archive::Entry>>,
+    current: Rc<RefCell<String>>,
+    breadcrumb: &gtk::Label,
+    status: &gtk::Label,
+    archive: PathBuf,
+    parent: gtk::Window,
+) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let directory = current.borrow().clone();
+    breadcrumb.set_text(if directory.is_empty() { "Archive root" } else { &directory });
+    let prefix = if directory.is_empty() { String::new() } else { format!("{directory}/") };
+    let mut visible = Vec::new();
+    for entry in entries.iter() {
+        let Some(relative) = entry.path.strip_prefix(&prefix) else { continue };
+        if relative.is_empty() || relative.contains('/') { continue; }
+        visible.push(entry.clone());
+    }
+    visible.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase())));
+    for entry in visible.iter().cloned() {
+        let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
+        let label = if entry.is_dir {
+            format!("▸  {name}")
+        } else {
+            let size = if entry.size >= 1024 * 1024 {
+                format!("{:.1} MiB", entry.size as f64 / (1024.0 * 1024.0))
+            } else if entry.size >= 1024 {
+                format!("{:.0} KiB", entry.size as f64 / 1024.0)
+            } else {
+                format!("{} B", entry.size)
+            };
+            format!("{name}    {size}")
+        };
+        let button = gtk::Button::with_label(&label);
+        button.set_halign(gtk::Align::Fill);
+        button.set_hexpand(true);
+        button.add_css_class("flat");
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&button));
+        list.append(&row);
+        if entry.is_dir {
+            let list = list.clone();
+            let entries = entries.clone();
+            let current = current.clone();
+            let breadcrumb = breadcrumb.clone();
+            let status = status.clone();
+            let archive = archive.clone();
+            let parent = parent.clone();
+            button.connect_clicked(move |_| {
+                *current.borrow_mut() = entry.path.clone();
+                render_archive_preview_directory(&list, entries.clone(), current.clone(), &breadcrumb, &status, archive.clone(), parent.clone());
+            });
+        } else {
+            let archive = archive.clone();
+            let parent = parent.clone();
+            button.connect_clicked(move |_| {
+                let uri = archive_member_uri(&archive, &entry.path, false);
+                show_quick_look(&parent, &uri);
+            });
+        }
+    }
+    status.set_text(&format!("{} item(s)", visible.len()));
+}
+
+fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window) {
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let up = gtk::Button::with_label("Up");
+    up.set_sensitive(false);
+    let breadcrumb = gtk::Label::new(Some("Archive root"));
+    breadcrumb.set_xalign(0.0);
+    breadcrumb.set_hexpand(true);
+    toolbar.append(&up);
+    toolbar.append(&breadcrumb);
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("boxed-list");
+    let scroll = gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .child(&list)
+        .build();
+    let status = gtk::Label::new(Some("Reading archive contents…"));
+    status.add_css_class("dim-label");
+    status.set_halign(gtk::Align::Start);
+    body.append(&toolbar);
+    body.append(&scroll);
+    body.append(&status);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let archive_path = archive.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = sender.send(loaf_core::archive::list(&archive_path, ""));
+    });
+    let list_for_result = list.clone();
+    let breadcrumb_for_result = breadcrumb.clone();
+    let status_for_result = status.clone();
+    let up_for_result = up.clone();
+    let archive = archive.to_path_buf();
+    let parent = parent.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(70), move || {
+        match receiver.try_recv() {
+            Ok(Ok(entries)) => {
+                let entries = Rc::new(loaf_core::archive::with_implied_dirs(entries));
+                let current = Rc::new(RefCell::new(String::new()));
+                render_archive_preview_directory(
+                    &list_for_result,
+                    entries.clone(),
+                    current.clone(),
+                    &breadcrumb_for_result,
+                    &status_for_result,
+                    archive.clone(),
+                    parent.clone(),
+                );
+                let list = list_for_result.clone();
+                let breadcrumb = breadcrumb_for_result.clone();
+                let status = status_for_result.clone();
+                let archive = archive.clone();
+                let parent = parent.clone();
+                let entries_for_up = entries.clone();
+                let current_for_up = current.clone();
+                up_for_result.connect_clicked(move |_| {
+                    let directory = current_for_up.borrow().clone();
+                    let parent_directory = Path::new(&directory).parent().unwrap_or(Path::new(""));
+                    *current_for_up.borrow_mut() = parent_directory.to_string_lossy().to_string();
+                    render_archive_preview_directory(
+                        &list,
+                        entries_for_up.clone(),
+                        current_for_up.clone(),
+                        &breadcrumb,
+                        &status,
+                        archive.clone(),
+                        parent.clone(),
+                    );
+                });
+                let up = up_for_result.clone();
+                let current = current.clone();
+                let status = status_for_result.clone();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+                    up.set_sensitive(!current.borrow().is_empty());
+                    if status.text().as_str().starts_with("Could not read") {
+                        gtk::glib::ControlFlow::Break
+                    } else {
+                        gtk::glib::ControlFlow::Continue
+                    }
+                });
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status_for_result.set_text(&format!("Could not read archive: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status_for_result.set_text("Archive listing stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn append_image_preview(body: &gtk::Box, path: &Path) {
     let file = gtk::gio::File::for_path(path);
     let texture = match gtk::gdk::Texture::from_file(&file) {
@@ -3206,6 +3368,7 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
 
     let extension = listing::extension(name);
     let mime = preview_mime_type(path);
+    let is_archive = loaf_core::archive::is_archive(path);
     let is_pdf = extension == "pdf";
     let is_epub = extension == "epub";
     let is_office = is_office_preview_extension(&extension);
@@ -3216,7 +3379,9 @@ fn show_quick_look(parent: &impl IsA<gtk::Window>, path: &Path) {
         listing::is_video_file(path)
             || (mime.starts_with("video/") && !matches!(extension.as_str(), "ts" | "mts"))
     );
-    if is_pdf {
+    if is_archive {
+        append_archive_preview(&body, path, &preview);
+    } else if is_pdf {
         append_pdf_preview(&body, path);
     } else if is_epub {
         append_epub_preview(&body, path);
