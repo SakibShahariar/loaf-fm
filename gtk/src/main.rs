@@ -5583,6 +5583,7 @@ fn show_batch_rename_dialog(
         .modal(true)
         .title(format!("Batch Rename — {} items", items.len()))
         .default_width(620)
+        .default_height(540)
         .build();
     dialog.add_button("Cancel", gtk::ResponseType::Cancel);
 
@@ -6351,6 +6352,8 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     heading.set_wrap(true);
     let notebook = gtk::Notebook::new();
     notebook.set_scrollable(true);
+    notebook.set_vexpand(true);
+    notebook.set_size_request(-1, 440);
     let page = |title: &str, visible: bool| {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
         page.set_margin_top(14);
@@ -6359,7 +6362,12 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
         page.set_margin_end(14);
         if visible {
             let tab = gtk::Label::new(Some(title));
-            notebook.append_page(&page, Some(&tab));
+            let scroll = gtk::ScrolledWindow::builder()
+                .hexpand(true)
+                .vexpand(true)
+                .child(&page)
+                .build();
+            notebook.append_page(&scroll, Some(&tab));
         }
         page
     };
