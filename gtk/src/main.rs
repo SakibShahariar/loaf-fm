@@ -6380,9 +6380,10 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let open_with_page = page("Open With", is_file || is_dir);
     let checksums_page = page("Checksums", is_file);
     overview_page.append(&heading);
-    let kind = if is_dir { "Folder" } else if is_file { "File" } else { "Special item" };
+    let is_symlink = metadata.as_ref().is_some_and(|value| value.file_type().is_symlink());
+    let kind = if is_symlink { "Symbolic link" } else if is_dir { "Folder" } else if is_file { "File" } else { "Special item" };
     let mut facts = vec![format!("Type: {kind}"), format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display())];
-    if let Some(meta) = metadata.as_ref() {
+    if let Some(meta) = target_metadata.as_ref() {
         if meta.is_file() {
             facts.push(format!("Size: {} ({})", format_size(meta.len()), meta.len()));
         }
@@ -6394,6 +6395,11 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                     }
                 }
             }
+        }
+    }
+    if is_symlink {
+        if let Ok(target) = std::fs::read_link(path) {
+            facts.push(format!("Link target: {}", target.display()));
         }
     }
     let overview_facts = gtk::Label::new(Some(&facts.join("\n")));
