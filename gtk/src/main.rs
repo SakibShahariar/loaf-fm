@@ -3640,6 +3640,7 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
     body.append(&status);
     let (sender, receiver) = std::sync::mpsc::channel();
     let book_path = path.to_path_buf();
+    let display_path = path.to_path_buf();
     std::thread::spawn(move || {
         let _ = sender.send(loaf_core::epub::open(&book_path));
     });
@@ -3651,7 +3652,7 @@ fn append_epub_preview(body: &gtk::Box, path: &Path) {
                 if !book.ok {
                     append_quick_look_fallback(
                         &body,
-                        path,
+                        &display_path,
                         if book.error.is_empty() { "This EPUB could not be opened" } else { &book.error },
                     );
                     return gtk::glib::ControlFlow::Break;
@@ -11726,6 +11727,27 @@ mod tests {
         );
         assert_eq!(markdown_pango_markup("line<br>next"), "line\nnext");
     }
+
+    #[test]
+    fn epub_html_preview_preserves_rich_text_and_escapes_content() {
+        let markup = epub_html_to_pango(
+            "<h1>Chapter &amp; One</h1><p>Hello <strong>reader</strong> &lt;safe&gt;.</p><pre>let x = 1;</pre><img src=\"cover.jpg\" alt=\"Cover art\"/>"
+        );
+        assert!(markup.contains("<span size=\"xx-large\" weight=\"bold\">Chapter &amp; One</span>"));
+        assert!(markup.contains("Hello <b>reader</b> &amp;lt;safe&amp;gt;."));
+        assert!(markup.contains("<tt>let x = 1;</tt>"));
+        assert!(markup.contains("[ Cover art ]"));
+        assert!(!markup.contains("cover.jpg"));
+    }
+
+    #[test]
+    fn epub_html_attribute_parser_handles_quoted_values() {
+        assert_eq!(
+            epub_html_attribute("img alt='A cover' src=\"cover image.jpg\"", "src").as_deref(),
+            Some("cover image.jpg")
+        );
+    }
+
 
     #[test]
     fn quick_look_highlighting_recognizes_language_tokens_and_unicode_offsets() {
