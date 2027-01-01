@@ -3528,6 +3528,10 @@ fn append_markdown_blocks(parent: &gtk::Box, blocks: &[loaf_core::markdown::Bloc
                 view.set_cursor_visible(true);
                 view.set_monospace(true);
                 view.set_wrap_mode(gtk::WrapMode::None);
+                view.add_css_class("markdown-code");
+                let css = gtk::CssProvider::new();
+                css.load_from_data(&format!("textview.markdown-code {{ font-size: {:.2}pt; }}", 12.0 * scale));
+                view.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
                 view.buffer().set_text(text);
                 highlight_text_view(&view, text, lang);
                 view.set_left_margin(12);
