@@ -5868,6 +5868,8 @@ fn calculate_directory_breakdown(root: &Path) -> Vec<(String, u64, u64)> {
     let Ok(entries) = std::fs::read_dir(root) else { return result };
     for entry in entries.flatten() {
         let child = entry.path();
+        let Ok(child_metadata) = std::fs::symlink_metadata(&child) else { continue };
+        if child_metadata.file_type().is_symlink() || child_metadata.dev() != root_device { continue; }
         let name = entry.file_name().to_string_lossy().into_owned();
         let mut stack = vec![child];
         let mut logical = 0u64;
