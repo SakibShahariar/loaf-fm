@@ -5611,7 +5611,7 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     let search_toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_placeholder_text(Some("Find text in PDF"));
-    search_entry.set_width_chars(24);
+    search_entry.set_size_request(220, -1);
     let find_button = gtk::Button::with_label("Find");
     let previous_match = gtk::Button::with_label("Previous match");
     previous_match.set_sensitive(false);
