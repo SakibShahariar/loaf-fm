@@ -2445,6 +2445,10 @@ fn trash_selected(
             vec![target.to_path_buf()]
         }
     };
+    if targets.iter().any(|path| path.to_string_lossy().starts_with("archive://")) {
+        status.set_text("Extract archive members before moving them to Trash");
+        return;
+    }
     let total = targets.len();
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let processed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -5272,6 +5276,10 @@ fn show_rename_dialog(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
+    if source.to_string_lossy().starts_with("archive://") {
+        status.set_text("Archive members cannot be renamed in place");
+        return;
+    }
     let dialog = gtk::Dialog::with_buttons(
         Some("Rename"),
         Some(parent.upcast_ref()),
@@ -5581,6 +5589,13 @@ fn start_transfer_with_progress(
     skipped: usize,
     on_complete: impl Fn(usize, usize, usize, bool, Option<String>) + 'static,
 ) {
+    if transfers.iter().any(|(source, destination)| {
+        source.to_string_lossy().starts_with("archive://")
+            || destination.to_string_lossy().starts_with("archive://")
+    }) {
+        on_complete(0, 0, skipped, false, Some("Archive members must be extracted before transfer".into()));
+        return;
+    }
     let total = transfers.len();
     let monitor = GtkTransferMonitor::new();
     let worker_monitor = monitor.clone();
