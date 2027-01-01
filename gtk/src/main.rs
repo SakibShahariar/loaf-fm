@@ -5856,6 +5856,50 @@ fn calculate_directory_size(root: &Path) -> (u64, u64, u64, u64) {
 }
 
 
+/// Return the top-level donut segment under a pointer, using the same
+/// clockwise-from-top angular convention as the chart renderer.
+fn sunburst_segment_at(
+    values: &[(String, u64)],
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Option<usize> {
+    if values.is_empty() || !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let cx = width / 2.0;
+    let cy = height / 2.0;
+    let outer = (width.min(height) * 0.43).max(30.0);
+    let inner = outer * 0.48;
+    let dx = x - cx;
+    let dy = y - cy;
+    let radius = (dx * dx + dy * dy).sqrt();
+    if radius < inner || radius > outer {
+        return None;
+    }
+    let total = values.iter().map(|value| value.1).sum::<u64>();
+    if total == 0 {
+        return None;
+    }
+    let mut angle = dy.atan2(dx) + std::f64::consts::FRAC_PI_2;
+    if angle < 0.0 {
+        angle += std::f64::consts::TAU;
+    }
+    let target = angle / std::f64::consts::TAU * total as f64;
+    let mut cursor = 0.0;
+    for (index, (_, bytes)) in values.iter().enumerate() {
+        if *bytes == 0 {
+            continue;
+        }
+        cursor += *bytes as f64;
+        if target < cursor || (index == values.len() - 1 && target <= cursor) {
+            return Some(index);
+        }
+    }
+    None
+}
+
 #[cfg(unix)]
 fn calculate_directory_breakdown(root: &Path) -> Vec<(String, u64, u64)> {
     use std::os::unix::fs::MetadataExt;
@@ -7277,16 +7321,15 @@ fn show_properties_dialog(
         let rows = sunburst_rows.clone(); let selected = sunburst_selected.clone(); let chart = sunburst.clone();
         let status = breakdown_status.clone(); let click = gtk::GestureClick::new();
         click.connect_pressed(move |_,_,x,y| {
-            let values = rows.borrow(); if values.is_empty() { return; }
-            let w=chart.width() as f64; let h=chart.height() as f64; let cx=w/2.0; let cy=h/2.0;
-            let outer=(w.min(h)*0.43).max(30.0); let inner=outer*0.48; let dx=x-cx; let dy=y-cy;
-            let radius=(dx*dx+dy*dy).sqrt(); if radius<inner || radius>outer { return; }
-            let total=values.iter().map(|v|v.1).sum::<u64>(); if total==0 { return; }
-            let mut angle=dy.atan2(dx)+std::f64::consts::FRAC_PI_2; if angle<0.0 {angle+=std::f64::consts::TAU;}
-            let target=angle/std::f64::consts::TAU*total as f64; let mut cursor=0.0;
-            for (i,(name,bytes)) in values.iter().enumerate() { cursor+=*bytes as f64; if *bytes > 0 && target<=cursor {
-                selected.set(Some(i)); status.set_text(&format!("Selected: {name} - {}",format_size(*bytes))); chart.queue_draw(); break;
-            }}
+            let values = rows.borrow();
+            let Some(index) = sunburst_segment_at(&values, x, y, chart.width() as f64, chart.height() as f64) else {
+                return;
+            };
+            if let Some((name, bytes)) = values.get(index) {
+                selected.set(Some(index));
+                status.set_text(&format!("Selected: {name} - {}", format_size(*bytes)));
+                chart.queue_draw();
+            }
         }); sunburst.add_controller(click);
     }
     {
@@ -9786,6 +9829,36 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sunburst_hit_testing_uses_chart_angles_and_ignores_hole() {
+        let values = vec![
+            ("top".to_string(), 50),
+            ("right".to_string(), 25),
+            ("bottom".to_string(), 25),
+        ];
+        let (w, h) = (280.0, 280.0);
+        let cx = w / 2.0;
+        let cy = h / 2.0;
+        let radius = 100.0;
+        assert_eq!(sunburst_segment_at(&values, cx, cy - radius, w, h), Some(0));
+        assert_eq!(sunburst_segment_at(&values, cx + radius, cy, w, h), Some(1));
+        assert_eq!(sunburst_segment_at(&values, cx, cy + radius, w, h), Some(2));
+        assert_eq!(sunburst_segment_at(&values, cx, cy, w, h), None);
+        assert_eq!(sunburst_segment_at(&values, 0.0, 0.0, w, h), None);
+    }
+
+    #[test]
+    fn sunburst_hit_testing_skips_zero_sized_segments() {
+        let values = vec![
+            ("empty".to_string(), 0),
+            ("used".to_string(), 100),
+            ("also-empty".to_string(), 0),
+        ];
+        assert_eq!(sunburst_segment_at(&values, 140.0, 40.0, 280.0, 280.0), Some(1));
+        assert_eq!(sunburst_segment_at(&[], 140.0, 40.0, 280.0, 280.0), None);
+        assert_eq!(sunburst_segment_at(&values, f64::NAN, 40.0, 280.0, 280.0), None);
+    }
 
     #[test]
     fn relative_time_formats_past_and_future_boundaries() {
