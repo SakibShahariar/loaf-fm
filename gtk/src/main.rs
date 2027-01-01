@@ -7115,11 +7115,16 @@ fn show_properties_dialog(
     filesystem_result.set_xalign(0.0);
     filesystem_result.set_selectable(true);
     filesystem_result.set_wrap(true);
+    let filesystem_usage = gtk::ProgressBar::new();
+    filesystem_usage.set_show_text(true);
+    filesystem_usage.set_text(Some("Filesystem usage"));
     storage_page.append(&filesystem_button);
+    storage_page.append(&filesystem_usage);
     storage_page.append(&filesystem_result);
     {
         let path = path.to_path_buf();
         let output = filesystem_result.clone();
+        let usage = filesystem_usage.clone();
         filesystem_button.connect_clicked(move |button| {
             button.set_sensitive(false);
             output.set_text("Checking filesystem capacity…");
@@ -7139,11 +7144,15 @@ fn show_properties_dialog(
                 let _ = sender.send(result);
             });
             let output = output.clone();
+            let usage = usage.clone();
             let button = button.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 match receiver.try_recv() {
                     Ok(Ok((total, free))) if total > 0 => {
                         let used = total.saturating_sub(free);
+                        let fraction = (used as f64 / total as f64).clamp(0.0, 1.0);
+                        usage.set_fraction(fraction);
+                        usage.set_text(Some(&format!("{:.1}% used", fraction * 100.0)));
                         output.set_text(&format!(
                             "Used: {} · Free: {} · Total: {}",
                             format_size(used), format_size(free), format_size(total)
