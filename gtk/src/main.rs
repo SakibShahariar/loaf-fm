@@ -7261,6 +7261,7 @@ fn show_properties_dialog(
                 if *bytes == 0 { continue; }
                 let end = start + std::f64::consts::TAU * (*bytes as f64 / total as f64);
                 let (r,g,b) = colors[i % colors.len()];
+                let (r,g,b) = if selected.get() == Some(i) {(r*0.68+0.32,g*0.68+0.32,b*0.68+0.32)} else {(r,g,b)};
                 cr.new_path(); cr.arc(cx,cy,outer,start,end);
                 cr.line_to(cx+inner*end.cos(),cy+inner*end.sin()); cr.arc_negative(cx,cy,inner,end,start); cr.close_path();
                 cr.set_source_rgb(r,g,b); let _ = cr.fill_preserve(); cr.set_source_rgb(0.12,0.13,0.15); let _ = cr.stroke();
@@ -7283,7 +7284,7 @@ fn show_properties_dialog(
             let total=values.iter().map(|v|v.1).sum::<u64>(); if total==0 { return; }
             let mut angle=dy.atan2(dx)+std::f64::consts::FRAC_PI_2; if angle<0.0 {angle+=std::f64::consts::TAU;}
             let target=angle/std::f64::consts::TAU*total as f64; let mut cursor=0.0;
-            for (i,(name,bytes)) in values.iter().enumerate() { cursor+=*bytes as f64; if target<=cursor {
+            for (i,(name,bytes)) in values.iter().enumerate() { cursor+=*bytes as f64; if *bytes > 0 && target<=cursor {
                 selected.set(Some(i)); status.set_text(&format!("Selected: {name} - {}",format_size(*bytes))); chart.queue_draw(); break;
             }}
         }); sunburst.add_controller(click);
