@@ -724,6 +724,9 @@ fn build_ui(app: &adw::Application) {
         let list = secondary_list.clone();
         let status_label = secondary_status.clone();
         let toggle = split_toggle.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         open_other_pane.connect_clicked(move |_| {
             let target = {
                 let state = primary.borrow();
@@ -739,6 +742,7 @@ fn build_ui(app: &adw::Application) {
             navigate(&nav, &target, true);
             entry.set_text(&target.to_string_lossy());
             populate_files(&list, &target, &nav, &entry, &status_label);
+            update_navigation_buttons(&nav, &back, &forward, &up);
             list.grab_focus();
         });
     }
@@ -1087,6 +1091,9 @@ fn build_ui(app: &adw::Application) {
         let secondary_list_widget = secondary_list.clone();
         let secondary_status_label = secondary_status.clone();
         let refresh_primary = refresh_view.clone();
+        let back = secondary_back.clone();
+        let forward = secondary_forward.clone();
+        let up = secondary_up.clone();
         secondary_swap.connect_clicked(move |_| {
             let (primary_path, secondary_path) = {
                 let mut left = primary.borrow_mut();
@@ -1127,6 +1134,7 @@ fn build_ui(app: &adw::Application) {
                 &secondary_entry,
                 &secondary_status_label,
             );
+            update_navigation_buttons(&secondary, &back, &forward, &up);
         });
     }
 
