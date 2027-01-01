@@ -6363,6 +6363,43 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     content.append(&folder_size_button);
     content.append(&checksum_button);
     content.append(&extra_details);
+    let checksum_values: Rc<RefCell<Option<(String, String)>>> = Rc::new(RefCell::new(None));
+    let verification_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let verification_entry = gtk::Entry::new();
+    verification_entry.set_hexpand(true);
+    verification_entry.set_placeholder_text(Some("Paste an expected MD5 or SHA-256"));
+    let verification_result = gtk::Label::new(None);
+    verification_result.add_css_class("dim-label");
+    verification_row.append(&verification_entry);
+    verification_row.append(&verification_result);
+    verification_row.set_visible(false);
+    content.append(&verification_row);
+    {
+        let values = checksum_values.clone();
+        let result = verification_result.clone();
+        verification_entry.connect_changed(move |entry| {
+            let expected = entry.text().trim().to_ascii_lowercase();
+            if expected.is_empty() {
+                result.set_text("");
+                result.remove_css_class("success");
+                result.remove_css_class("error");
+                return;
+            }
+            let Some((md5, sha256)) = values.borrow().as_ref() else {
+                result.set_text("Calculate checksums first");
+                return;
+            };
+            if expected == *md5 || expected == *sha256 {
+                result.set_text("✓ Match");
+                result.add_css_class("success");
+                result.remove_css_class("error");
+            } else {
+                result.set_text("✕ Mismatch");
+                result.add_css_class("error");
+                result.remove_css_class("success");
+            }
+        });
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -6491,6 +6528,8 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     {
         let path = path.to_path_buf();
         let output = extra_details.clone();
+        let values = checksum_values.clone();
+        let verification_row = verification_row.clone();
         checksum_button.connect_clicked(move |button| {
             button.set_sensitive(false);
             output.set_text("Calculating checksums…");
@@ -6505,6 +6544,8 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                 match receiver.try_recv() {
                     Ok(Ok((md5, sha256))) => {
                         output.set_text(&format!("MD5: {md5}\nSHA-256: {sha256}"));
+                        *values.borrow_mut() = Some((md5, sha256));
+                        verification_row.set_visible(true);
                         button.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }
