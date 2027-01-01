@@ -1089,6 +1089,9 @@ fn build_ui(app: &adw::Application) {
     secondary_list.set_activate_on_single_click(false);
     secondary_list_scroll.set_child(Some(&secondary_list));
     let secondary_status = gtk::Label::new(Some("Second pane is ready"));
+    files_scroll.add_controller(current_folder_drop_target(&navigation, &file_list, &location, &status));
+    grid_scroll.add_controller(current_folder_drop_target(&navigation, &file_list, &location, &status));
+    secondary_list_scroll.add_controller(current_folder_drop_target(&secondary_nav, &secondary_list, &secondary_location, &secondary_status));
     {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -3968,6 +3971,103 @@ fn folder_drop_target(
         true
     });
     drop_target
+}
+
+fn current_folder_drop_target(
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) -> gtk::DropTarget {
+    let target = gtk::DropTarget::new(
+        gtk::gdk::FileList::static_type(),
+        gtk::gdk::DragAction::COPY,
+    );
+    target.set_propagation_phase(gtk::PropagationPhase::Bubble);
+    let nav = Rc::downgrade(nav);
+    let list = list.downgrade();
+    let location = location.clone();
+    let status = status.clone();
+    target.connect_drop(move |_, value, _, _| {
+        let Ok(files) = value.get::<gtk::gdk::FileList>() else { return false };
+        let sources = files.files().into_iter()
+            .filter_map(|file| file.path())
+            .filter(|path| std::fs::symlink_metadata(path).is_ok())
+            .collect::<Vec<_>>();
+        if sources.is_empty() { return false; }
+        let (Some(nav), Some(list)) = (nav.upgrade(), list.upgrade()) else { return false };
+        let (destination_dir, parent) = {
+            let state = nav.borrow();
+            if state.trash_mode || state.recursive_search_active
+                || state.current.to_string_lossy().starts_with("archive://")
+                || state.current == Path::new("recent://")
+                || state.current == Path::new("starred://")
+            {
+                status.set_text("Drop files into a writable folder, not this virtual view");
+                return false;
+            }
+            let Some(parent) = list.root().and_downcast::<gtk::Window>() else { return false };
+            (state.current.clone(), parent)
+        };
+        let mut reserved = std::collections::HashSet::<PathBuf>::new();
+        let mut transfers = Vec::new();
+        let mut skipped = 0usize;
+        for source in sources {
+            if source == destination_dir || source.parent() == Some(destination_dir.as_path())
+                || destination_dir.starts_with(&source)
+            {
+                skipped += 1;
+                continue;
+            }
+            let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
+                skipped += 1;
+                continue;
+            };
+            let destination = loaf_core::fsops::unique_name_avoiding(
+                &destination_dir,
+                name,
+                &|candidate| reserved.contains(candidate),
+            );
+            reserved.insert(destination.clone());
+            transfers.push((source, destination));
+        }
+        if transfers.is_empty() {
+            status.set_text("Nothing to drop — items are already here or cannot be transferred");
+            return false;
+        }
+        let refresh_nav = nav.clone();
+        let refresh_list = list.clone();
+        let refresh_location = location.clone();
+        let refresh_status = status.clone();
+        let refresh_dir = destination_dir.clone();
+        start_transfer_with_progress(
+            &parent,
+            transfers,
+            false,
+            skipped,
+            move |completed, failed, skipped, cancelled, error| {
+                if refresh_nav.borrow().current == refresh_dir {
+                    populate_files(
+                        &refresh_list,
+                        &refresh_dir,
+                        &refresh_nav,
+                        &refresh_location,
+                        &refresh_status,
+                    );
+                }
+                let message = if cancelled {
+                    format!("Drop cancelled after {completed} item(s)")
+                } else if failed > 0 {
+                    format!("Dropped {completed} item(s), {failed} failed, {skipped} skipped")
+                } else {
+                    format!("Dropped {completed} item(s), {skipped} skipped")
+                };
+                refresh_status.set_text(&error.map(|detail| format!("{message}: {detail}")).unwrap_or(message));
+            },
+        );
+        true
+    });
+    target
 }
 
 fn render_files(
