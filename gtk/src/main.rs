@@ -175,6 +175,9 @@ fn build_ui(app: &adw::Application) {
     preview_button.set_tooltip_text(Some("Preview selected item (Space)"));
     preview_button.set_sensitive(false);
     toolbar.append(&preview_button);
+    let new_folder_button = gtk::Button::with_label("New Folder");
+    new_folder_button.set_tooltip_text(Some("Create a folder in the current location (Ctrl+Shift+N)"));
+    toolbar.append(&new_folder_button);
     let split_toggle = gtk::ToggleButton::with_label("Split");
     split_toggle.set_tooltip_text(Some("Show or hide the independent second pane"));
     toolbar.append(&split_toggle);
@@ -365,6 +368,18 @@ fn build_ui(app: &adw::Application) {
     }
 
     let status = gtk::Label::new(None);
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
+        let parent = window.downgrade();
+        new_folder_button.connect_clicked(move |_| {
+            if let Some(parent) = parent.upgrade() {
+                show_create_folder_dialog(&parent, &nav, &list, &entry, &status_label);
+            }
+        });
+    }
     status.set_xalign(0.0);
     status.add_css_class("dim-label");
     status.set_margin_start(14);
@@ -1635,6 +1650,12 @@ fn build_ui(app: &adw::Application) {
                 gtk::glib::Propagation::Stop
             } else if control
                 && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && (key == gtk::gdk::Key::n || key == gtk::gdk::Key::N)
+            {
+                new_folder_button.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else if control
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
                 && (key == gtk::gdk::Key::h || key == gtk::gdk::Key::H)
             {
                 backup_toggle.set_active(!backup_toggle.is_active());
@@ -2885,6 +2906,51 @@ fn show_rename_dialog(
                         status.set_text("Renamed successfully");
                     }
                     Err(error) => status.set_text(&format!("Could not rename: {error}")),
+                }
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
+}
+
+fn show_create_folder_dialog(
+    parent: &gtk::Window,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let dialog = gtk::Dialog::with_buttons(
+        Some("Create Folder"),
+        Some(parent),
+        gtk::DialogFlags::MODAL,
+        &[("Cancel", gtk::ResponseType::Cancel), ("Create", gtk::ResponseType::Accept)],
+    );
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some("Folder name"));
+    entry.set_activates_default(true);
+    dialog.set_default_response(gtk::ResponseType::Accept);
+    dialog.content_area().append(&entry);
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let name = entry.text();
+            let name = name.trim();
+            if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
+                status.set_text("Enter a valid folder name");
+            } else {
+                let directory = nav.borrow().current.clone();
+                let destination = directory.join(name);
+                match std::fs::create_dir(&destination) {
+                    Ok(()) => {
+                        populate_files(&list, &directory, &nav, &location, &status);
+                        status.set_text(&format!("Created folder “{name}”"));
+                    }
+                    Err(error) => status.set_text(&format!("Could not create folder: {error}")),
                 }
             }
         }
