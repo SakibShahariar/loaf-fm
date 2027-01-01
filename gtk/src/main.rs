@@ -6716,11 +6716,15 @@ fn show_properties_dialog(
     let open_with_page = page("Open With", is_file || is_dir);
     let checksums_page = page("Checksums", is_file);
     let icon_key = path.to_string_lossy().into_owned();
-    let custom_icon_path = load_custom_icon_map().get(&icon_key).map(PathBuf::from)
-        .filter(|icon| icon.is_file());
+    let custom_icon_value = load_custom_icon_map().get(&icon_key).cloned()
+        .filter(|icon| icon.starts_with("theme:") || Path::new(icon).is_file());
     let hero = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let icon_preview = if let Some(icon) = custom_icon_path.as_ref() {
-        gtk::Image::from_file(icon)
+    let icon_preview = if let Some(icon) = custom_icon_value.as_ref() {
+        if let Some(name) = icon.strip_prefix("theme:") {
+            gtk::Image::from_icon_name(name)
+        } else {
+            gtk::Image::from_file(icon)
+        }
     } else {
         gtk::Image::from_icon_name(if is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" })
     };
@@ -6729,7 +6733,7 @@ fn show_properties_dialog(
     let hero_heading = gtk::Box::new(gtk::Orientation::Vertical, 4);
     hero_heading.set_valign(gtk::Align::Center);
     hero_heading.append(&heading);
-    let icon_note = gtk::Label::new(Some(if custom_icon_path.is_some() { "Custom icon" } else { "System icon" }));
+    let icon_note = gtk::Label::new(Some(if custom_icon_value.is_some() { "Custom icon" } else { "System icon" }));
     icon_note.add_css_class("dim-label");
     icon_note.set_xalign(0.0);
     hero_heading.append(&icon_note);
@@ -6783,7 +6787,7 @@ fn show_properties_dialog(
     let reset_icon_button = gtk::Button::with_label("Reset Icon");
     let can_change_icon = !path.to_string_lossy().starts_with("archive://") && (is_file || is_dir);
     change_icon_button.set_visible(can_change_icon);
-    reset_icon_button.set_visible(can_change_icon && custom_icon_path.is_some());
+    reset_icon_button.set_visible(can_change_icon && custom_icon_value.is_some());
     icon_actions.append(&change_icon_button);
     icon_actions.append(&reset_icon_button);
     overview_page.append(&icon_actions);
@@ -6826,8 +6830,13 @@ fn show_properties_dialog(
                         match set_custom_icon_for_path(&path, &source) {
                             Ok(()) => {
                                 if let Some(icon) = load_custom_icon_map().get(&path.to_string_lossy().into_owned()) {
-                                    preview.set_from_file(Some(icon));
-                                    note.set_text("Custom icon");
+                                    if let Some(name) = icon.strip_prefix("theme:") {
+                                        preview.set_icon_name(Some(name));
+                                        note.set_text("Theme icon");
+                                    } else {
+                                        preview.set_from_file(Some(icon));
+                                        note.set_text("Custom image icon");
+                                    }
                                     reset.set_visible(true);
                                 }
                                 let current = nav.borrow().current.clone();
@@ -6841,6 +6850,109 @@ fn show_properties_dialog(
                 chooser.hide();
             });
             chooser.show();
+        });
+    }
+    let theme_icon_button = gtk::Button::with_label("Choose Theme Icon…");
+    theme_icon_button.set_visible(can_change_icon);
+    icon_actions.append(&theme_icon_button);
+    {
+        let parent = parent.clone();
+        let path = path.to_path_buf();
+        let preview = icon_preview.clone();
+        let note = icon_note.clone();
+        let reset = reset_icon_button.clone();
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        theme_icon_button.connect_clicked(move |_| {
+            let Some(display) = gtk::gdk::Display::default() else {
+                status.set_text("No display is available for icon selection");
+                return;
+            };
+            let theme = gtk::IconTheme::for_display(&display);
+            let mut names: Vec<String> = theme.icon_names().into_iter().map(|name| name.to_string()).collect();
+            names.sort();
+            names.dedup();
+            let chooser = gtk::Dialog::builder()
+                .title("Choose Theme Icon")
+                .transient_for(&parent)
+                .modal(true)
+                .default_width(440)
+                .default_height(560)
+                .build();
+            chooser.add_button("Close", gtk::ResponseType::Close);
+            let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            panel.set_margin_top(12);
+            panel.set_margin_bottom(12);
+            panel.set_margin_start(12);
+            panel.set_margin_end(12);
+            let search = gtk::SearchEntry::new();
+            search.set_placeholder_text(Some("Search icons"));
+            let rows = gtk::ListBox::new();
+            rows.set_selection_mode(gtk::SelectionMode::None);
+            for name in names {
+                let row = gtk::ListBoxRow::new();
+                row.set_widget_name(&name);
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                line.set_margin_top(5);
+                line.set_margin_bottom(5);
+                line.set_margin_start(8);
+                line.set_margin_end(8);
+                let image = gtk::Image::from_icon_name(&name);
+                image.set_pixel_size(24);
+                let label = gtk::Label::new(Some(&name));
+                label.set_xalign(0.0);
+                label.set_hexpand(true);
+                line.append(&image);
+                line.append(&label);
+                row.set_child(Some(&line));
+                rows.append(&row);
+            }
+            let filter_rows = rows.clone();
+            search.connect_search_changed(move |search| {
+                let query = search.text().to_ascii_lowercase();
+                let mut child = filter_rows.first_child();
+                while let Some(widget) = child {
+                    child = widget.next_sibling();
+                    if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                        row.set_visible(query.is_empty() || row.widget_name().to_ascii_lowercase().contains(&query));
+                    }
+                }
+            });
+            let scroll = gtk::ScrolledWindow::builder()
+                .vexpand(true)
+                .child(&rows)
+                .build();
+            panel.append(&search);
+            panel.append(&scroll);
+            chooser.content_area().append(&panel);
+            let path = path.clone();
+            let preview = preview.clone();
+            let note = note.clone();
+            let reset = reset.clone();
+            let nav = nav.clone();
+            let list = list.clone();
+            let location = location.clone();
+            let status = status.clone();
+            let chooser_for_rows = chooser.clone();
+            rows.connect_row_activated(move |_, row| {
+                let name = row.widget_name().to_string();
+                match set_theme_icon_for_path(&path, &name) {
+                    Ok(()) => {
+                        preview.set_icon_name(Some(&name));
+                        note.set_text("Theme icon");
+                        reset.set_visible(true);
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
+                        status.set_text("Theme icon updated");
+                        chooser_for_rows.close();
+                    }
+                    Err(error) => status.set_text(&format!("Could not set theme icon: {error}")),
+                }
+            });
+            chooser.connect_response(|dialog, _| dialog.close());
+            chooser.present();
         });
     }
     {
