@@ -50,6 +50,7 @@ struct Navigation {
     directory_monitor: Option<gtk::gio::FileMonitor>,
     monitor_refresh_pending: Rc<Cell<bool>>,
     recursive_search_active: bool,
+    trash_mode: bool,
 }
 
 static NEXT_LOAD_ID: std::sync::atomic::AtomicU64 =
@@ -249,6 +250,36 @@ fn build_ui(app: &adw::Application) {
         if path.is_dir() {
             append_sidebar_place(&sidebar, &location, &icon, &title, &path);
         }
+    }
+
+    {
+        let row = gtk::ListBoxRow::new();
+        let item = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        item.set_margin_top(7);
+        item.set_margin_bottom(7);
+        item.set_margin_start(10);
+        item.set_margin_end(10);
+        item.append(&gtk::Image::from_icon_name("user-trash-symbolic"));
+        let label = gtk::Label::new(Some("Trash"));
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        item.append(&label);
+        let button = gtk::Button::new();
+        button.set_hexpand(true);
+        button.set_halign(gtk::Align::Fill);
+        button.set_child(Some(&item));
+        button.add_css_class("flat");
+        row.set_child(Some(&button));
+        sidebar.append(&row);
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location = location.clone();
+        let status = gtk::Label::new(None);
+        let status_ref = status.clone();
+        button.connect_clicked(move |_| {
+            nav.borrow_mut().current = loaf_core::trash::home_trash();
+            populate_trash(&list, &nav, &location, &status_ref);
+        });
     }
 
     let files_scroll = gtk::ScrolledWindow::builder()
@@ -488,7 +519,11 @@ fn build_ui(app: &adw::Application) {
             let Some(name) = row.tooltip_text() else { return };
             let current = nav.borrow().current.clone();
             let target = if Path::new(name.as_str()).is_absolute() { PathBuf::from(name.as_str()) } else { entry_path(&current, name.as_str()) };
-            if target.is_dir() {
+            if nav.borrow().trash_mode {
+                if let Some(window) = list.root().and_downcast::<gtk::Window>() {
+                    show_quick_look(&window, &target);
+                }
+            } else if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
                 populate_files(&list, &target, &nav, &location_entry, &status_label);
@@ -514,7 +549,11 @@ fn build_ui(app: &adw::Application) {
             let Some(name) = child.tooltip_text() else { return };
             let current = nav.borrow().current.clone();
             let target = entry_path(&current, name.as_str());
-            if target.is_dir() {
+            if nav.borrow().trash_mode {
+                if let Some(window) = list.root().and_downcast::<gtk::Window>() {
+                    show_quick_look(&window, &target);
+                }
+            } else if target.is_dir() {
                 navigate(&nav, &target, true);
                 location_entry.set_text(&target.to_string_lossy());
                 populate_files(&list, &target, &nav, &location_entry, &status_label);
@@ -2393,6 +2432,7 @@ fn update_navigation_buttons(
 
 fn navigate(nav: &Rc<RefCell<Navigation>>, path: &Path, remember: bool) {
     let mut state = nav.borrow_mut();
+    state.trash_mode = false;
     if state.tabs.is_empty() {
         state.tabs.push(path.to_path_buf());
         state.tab_back.push(Vec::new());
@@ -2445,6 +2485,90 @@ fn tab_title(path: &Path) -> String {
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| path.to_str().unwrap_or("/"))
         .to_string()
+}
+
+fn populate_trash(
+    list: &gtk::ListBox,
+    nav: &Rc<RefCell<Navigation>>,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    {
+        let mut state = nav.borrow_mut();
+        state.trash_mode = true;
+        state.recursive_search_active = false;
+        state.directory_monitor = None;
+        state.view.set_filter("");
+        state.view.clear_selection();
+    }
+    let hidden = std::collections::HashSet::new();
+    let mut entries = Vec::new();
+    for item in loaf_core::trash::list() {
+        let name = item.trashed.file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| item.original.file_name()
+                .map(|value| value.to_string_lossy().to_string())
+                .unwrap_or_else(|| item.trashed.to_string_lossy().to_string()));
+        if let Some(mut entry) = listing::entry_for(&item.trashed, &name, &hidden) {
+            entry.detail = item.original.to_string_lossy().to_string();
+            entry.display_name = name;
+            entries.push(entry);
+        }
+    }
+    {
+        let mut state = nav.borrow_mut();
+        state.view.set_entries(entries.clone());
+    }
+    render_files(list, entries.clone(), nav, location, status);
+    location.set_text("Trash");
+    status.set_text(&format!("{} item(s) in Trash", entries.len()));
+}
+
+fn run_trash_item_action(
+    target: &Path,
+    restore: bool,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let target = target.to_path_buf();
+    let (sender, receiver) = std::sync::mpsc::channel::<Result<String, String>>();
+    status.set_text(if restore { "Restoring…" } else { "Deleting permanently…" });
+    std::thread::spawn(move || {
+        let result = match loaf_core::trash::lookup(&target) {
+            Some(item) if restore => loaf_core::trash::restore(&item)
+                .map(|path| format!("Restored to {}", path.display()))
+                .map_err(|error| error.to_string()),
+            Some(item) => loaf_core::trash::erase(&item)
+                .map(|_| "Permanently deleted".to_string())
+                .map_err(|error| error.to_string()),
+            None => Err("Trash entry no longer exists".to_string()),
+        };
+        let _ = sender.send(result);
+    });
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+        match receiver.try_recv() {
+            Ok(Ok(message)) => {
+                status.set_text(&message);
+                populate_trash(&list, &nav, &location, &status);
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Trash operation failed: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Trash operation stopped unexpectedly");
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn populate_files(
@@ -2682,6 +2806,18 @@ fn render_files(
         let trash_button = gtk::Button::with_label("Move to Trash");
         trash_button.add_css_class("flat");
         menu.append(&trash_button);
+        let restore_button = gtk::Button::with_label("Restore");
+        restore_button.add_css_class("flat");
+        menu.append(&restore_button);
+        let delete_forever_button = gtk::Button::with_label("Delete Permanently");
+        delete_forever_button.add_css_class("flat");
+        menu.append(&delete_forever_button);
+        let in_trash = nav.borrow().trash_mode;
+        for button in [&rename_button, &copy_button, &move_button, &trash_button] {
+            button.set_visible(!in_trash);
+        }
+        restore_button.set_visible(in_trash);
+        delete_forever_button.set_visible(in_trash);
         popover.set_child(Some(&menu));
         popover.set_parent(&row);
 
@@ -2789,6 +2925,27 @@ fn render_files(
                     &move_location,
                     &move_status,
                 );
+            }
+        });
+
+        let restore_target = target.clone();
+        let restore_nav = nav_weak.clone();
+        let restore_list = list_weak.clone();
+        let restore_location = location_ref.clone();
+        let restore_status = status_ref.clone();
+        restore_button.connect_clicked(move |_| {
+            if let (Some(nav), Some(list)) = (restore_nav.upgrade(), restore_list.upgrade()) {
+                run_trash_item_action(&restore_target, true, &nav, &list, &restore_location, &restore_status);
+            }
+        });
+        let delete_target = target.clone();
+        let delete_nav = nav_weak.clone();
+        let delete_list = list_weak.clone();
+        let delete_location = location_ref.clone();
+        let delete_status = status_ref.clone();
+        delete_forever_button.connect_clicked(move |_| {
+            if let (Some(nav), Some(list)) = (delete_nav.upgrade(), delete_list.upgrade()) {
+                run_trash_item_action(&delete_target, false, &nav, &list, &delete_location, &delete_status);
             }
         });
 
@@ -3001,10 +3158,18 @@ fn attach_grid_actions(
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
-    for button in [&properties_button, &rename_button, &copy_button, &move_button, &trash_button] {
+    let restore_button = gtk::Button::with_label("Restore");
+    let delete_forever_button = gtk::Button::with_label("Delete Permanently");
+    for button in [&properties_button, &rename_button, &copy_button, &move_button, &trash_button, &restore_button, &delete_forever_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
+    let in_trash = nav.borrow().trash_mode;
+    for button in [&rename_button, &copy_button, &move_button, &trash_button] {
+        button.set_visible(!in_trash);
+    }
+    restore_button.set_visible(in_trash);
+    delete_forever_button.set_visible(in_trash);
     popover.set_child(Some(&menu));
     popover.set_parent(child);
 
@@ -3044,6 +3209,27 @@ fn attach_grid_actions(
     properties_button.connect_clicked(move |_| {
         if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
             show_properties_dialog(&window, &properties_target);
+        }
+    });
+
+    let restore_target = target.clone();
+    let restore_nav = nav_weak.clone();
+    let restore_list = list_weak.clone();
+    let restore_location = location_ref.clone();
+    let restore_status = status_ref.clone();
+    restore_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (restore_nav.upgrade(), restore_list.upgrade()) {
+            run_trash_item_action(&restore_target, true, &nav, &list, &restore_location, &restore_status);
+        }
+    });
+    let delete_target = target.clone();
+    let delete_nav = nav_weak.clone();
+    let delete_list = list_weak.clone();
+    let delete_location = location_ref.clone();
+    let delete_status = status_ref.clone();
+    delete_forever_button.connect_clicked(move |_| {
+        if let (Some(nav), Some(list)) = (delete_nav.upgrade(), delete_list.upgrade()) {
+            run_trash_item_action(&delete_target, false, &nav, &list, &delete_location, &delete_status);
         }
     });
 
