@@ -4698,9 +4698,15 @@ fn render_files(
 
         let properties_target = target.clone();
         let properties_window = window_weak.clone();
+        let properties_nav = nav_weak.clone();
+        let properties_list = list_weak.clone();
+        let properties_location = location_ref.clone();
+        let properties_status = status_ref.clone();
         properties_button.connect_clicked(move |_| {
             if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
-                show_properties_dialog(&window, &properties_target);
+                if let (Some(nav), Some(list)) = (properties_nav.upgrade(), properties_list.upgrade()) {
+                    show_properties_dialog(&window, &properties_target, &nav, &list, &properties_location, &properties_status);
+                }
             }
         });
         let copy_path_target = target.clone();
@@ -5249,9 +5255,15 @@ fn attach_grid_actions(
 
     let properties_target = target.clone();
     let properties_window = window_weak.clone();
+    let properties_nav = nav_weak.clone();
+    let properties_list = list_weak.clone();
+    let properties_location = location_ref.clone();
+    let properties_status = status_ref.clone();
     properties_button.connect_clicked(move |_| {
         if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
-            show_properties_dialog(&window, &properties_target);
+            if let (Some(nav), Some(list)) = (properties_nav.upgrade(), properties_list.upgrade()) {
+                show_properties_dialog(&window, &properties_target, &nav, &list, &properties_location, &properties_status);
+            }
         }
     });
     let copy_path_target = target.to_path_buf();
@@ -6327,7 +6339,14 @@ fn show_open_with_dialog(
     dialog.present();
 }
 
-fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
+fn show_properties_dialog(
+    parent: &gtk::Window,
+    path: &Path,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
     let dialog = gtk::Dialog::builder()
         .transient_for(parent)
         .modal(true)
@@ -6412,6 +6431,24 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     overview_note.set_wrap(true);
     overview_note.add_css_class("dim-label");
     overview_page.append(&overview_note);
+    let show_in_folder_button = gtk::Button::with_label("Show in Folder");
+    show_in_folder_button.set_visible(!path.to_string_lossy().starts_with("archive://") && path.parent().is_some());
+    overview_page.append(&show_in_folder_button);
+    {
+        let path = path.to_path_buf();
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        show_in_folder_button.connect_clicked(move |_| {
+            if let Some(parent) = path.parent() {
+                let parent = parent.to_path_buf();
+                navigate(&nav, &parent, true);
+                location.set_text(&parent.to_string_lossy());
+                populate_files(&list, &parent, &nav, &location, &status);
+            }
+        });
+    }
     let details = gtk::Label::new(Some("Reading file information…"));
     details.set_xalign(0.0);
     details.set_selectable(true);
