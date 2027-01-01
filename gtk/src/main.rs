@@ -3917,15 +3917,17 @@ fn show_permanent_delete_dialog(
     dialog.present();
 }
 
-fn trash_action_paths(target: &Path, selected: &[PathBuf]) -> Vec<PathBuf> {
-    let mut paths = if selected.len() > 1 && selected.iter().any(|path| path == target) {
-        selected.to_vec()
+fn trash_action_paths(
+    target: &Path,
+    selected: &std::collections::HashSet<PathBuf>,
+) -> Vec<PathBuf> {
+    if selected.len() > 1 && selected.contains(target) {
+        let mut paths = selected.iter().cloned().collect::<Vec<_>>();
+        paths.sort();
+        paths
     } else {
         vec![target.to_path_buf()]
-    };
-    paths.sort();
-    paths.dedup();
-    paths
+    }
 }
 
 fn run_trash_items_action(
@@ -8768,7 +8770,7 @@ mod trash_selection_tests {
         let first = PathBuf::from("/trash/first");
         let second = PathBuf::from("/trash/second");
         assert_eq!(
-            trash_action_paths(&first, &[first.clone(), second.clone()]),
+            trash_action_paths(&first, &[first.clone(), second.clone()].into_iter().collect()),
             vec![first, second]
         );
     }
@@ -8778,7 +8780,7 @@ mod trash_selection_tests {
         let clicked = PathBuf::from("/trash/clicked");
         let selected = PathBuf::from("/trash/selected");
         assert_eq!(
-            trash_action_paths(&clicked, &[selected.clone()]),
+            trash_action_paths(&clicked, &[selected.clone()].into_iter().collect()),
             vec![clicked]
         );
     }
@@ -8787,7 +8789,7 @@ mod trash_selection_tests {
     fn restore_deduplicates_later_in_batch_worker() {
         let first = PathBuf::from("/trash/first");
         assert_eq!(
-            trash_action_paths(&first, &[first.clone(), first.clone()]),
+            trash_action_paths(&first, &[first.clone()].into_iter().collect()),
             vec![first]
         );
     }
