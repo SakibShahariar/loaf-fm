@@ -83,6 +83,12 @@ pub struct DiskUsageTree {
 
 impl DiskUsageTree {
     pub fn scan(root: &Path) -> Result<Self, String> {
+        Self::scan_cancellable(root, &|| false).map(|tree| tree.expect("non-cancelled scan"))
+    }
+
+    /// Scan off the UI thread and stop promptly when the caller cancels.
+    pub fn scan_cancellable(root: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<Self>, String> {
+        if cancelled() { return Ok(None); }
         if !root.is_absolute() {
             return Err("Only absolute local folder paths can be analyzed.".into());
         }
@@ -112,6 +118,7 @@ impl DiskUsageTree {
         let mut errors = 0u64;
 
         while let Some((parent_id, directory)) = stack.pop() {
+            if cancelled() { return Ok(None); }
             let entries = match fs::read_dir(&directory) {
                 Ok(entries) => entries,
                 Err(_) => {
@@ -121,6 +128,7 @@ impl DiskUsageTree {
                 }
             };
             for entry in entries {
+                if cancelled() { return Ok(None); }
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(_) => {
@@ -165,6 +173,7 @@ impl DiskUsageTree {
 
         // Aggregate totals bottom-up; IDs are allocated after their parents.
         for id in (1..nodes.len()).rev() {
+            if cancelled() { return Ok(None); }
             let parent = nodes[id].parent.expect("non-root node has a parent");
             let (allocated, logical, files, directories, has_error) = {
                 let node = &nodes[id];
@@ -178,6 +187,7 @@ impl DiskUsageTree {
             p.has_error |= has_error;
         }
         for index in 0..nodes.len() {
+            if cancelled() { return Ok(None); }
             let mut children = std::mem::take(&mut nodes[index].children);
             children.sort_by(|a, b| {
                 let a = &nodes[*a];
@@ -189,7 +199,7 @@ impl DiskUsageTree {
             });
             nodes[index].children = children;
         }
-        Ok(Self { nodes, error_count: errors })
+        Ok(Some(Self { nodes, error_count: errors }))
     }
 
     pub fn focus(&self, requested: usize) -> Focus {
@@ -365,6 +375,17 @@ mod tests {
         assert_eq!(focus.files, 2);
         assert_eq!(focus.allocated, fs::metadata(&file).unwrap().blocks() * 512);
         assert_eq!(focus.entries.len(), 2);
+    }
+
+    #[test]
+    fn cancellation_returns_without_a_partial_tree() {
+        let tmp = Temp::new();
+        for index in 0..30 {
+            let dir = tmp.0.join(format!("folder-{index}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("payload"), vec![0u8; 4096]).unwrap();
+        }
+        assert!(DiskUsageTree::scan_cancellable(&tmp.0, &|| true).unwrap().is_none());
     }
 
     #[test]
