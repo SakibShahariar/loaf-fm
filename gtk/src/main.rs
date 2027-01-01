@@ -7514,7 +7514,6 @@ fn show_properties_dialog(
     }
     {
         let path = path.to_path_buf();
-        let output = breakdown_box.clone();
         let status = breakdown_status.clone();
         let button = breakdown_button.clone();
         let cancel_button = breakdown_cancel.clone();
@@ -7530,7 +7529,8 @@ fn show_properties_dialog(
             button.set_sensitive(false);
             cancel_button.set_visible(true);
             status.set_text("Scanning folder hierarchy and allocated blocks…");
-            while let Some(child) = output.first_child() { output.remove(&child); }
+            while let Some(child) = entries.first_child() { entries.remove(&child); }
+            while let Some(child) = crumbs.first_child() { crumbs.remove(&child); }
             *tree_state.borrow_mut() = None;
             *data.borrow_mut() = None;
             cancel_flag.store(false,std::sync::atomic::Ordering::Relaxed);
