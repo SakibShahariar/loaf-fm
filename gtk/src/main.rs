@@ -3175,6 +3175,7 @@ fn markdown_pango_markup(html: &str) -> String {
         .replace("<code>", "<tt>")
         .replace("</code>", "</tt>")
         .replace("style=\"color:", "foreground=\"")
+        .replace("style=\"background-color:", "background=\"")
         .replace(";\">", "\">")
 }
 
@@ -11286,6 +11287,20 @@ mod tests {
             assert!(!is_office_preview_extension(extension), "unexpected {extension}");
         }
     }
+
+    #[test]
+    fn markdown_html_styles_are_converted_to_pango_markup() {
+        assert_eq!(
+            markdown_pango_markup("<span style=\"color:#123456;\">text</span>"),
+            "<span foreground=\"#123456\">text</span>"
+        );
+        assert_eq!(
+            markdown_pango_markup("<span style=\"background-color:#abcdef;\">mark</span>"),
+            "<span background=\"#abcdef\">mark</span>"
+        );
+        assert_eq!(markdown_pango_markup("line<br>next"), "line\nnext");
+    }
+
 
 
     #[test]
