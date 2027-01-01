@@ -7578,7 +7578,8 @@ fn show_properties_dialog(
                 let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
                 line.set_margin_top(4); line.set_margin_bottom(4);
                 line.set_margin_start(8); line.set_margin_end(8);
-                let sample = gtk::Label::new(Some(&glyph.to_string()));
+                let sample = gtk::Label::new(None);
+                sample.set_markup(&format!("<span font_family=\\\"Phosphor\\\" size=\\\"{}\\\">{glyph}</span>", 20 * gtk::pango::SCALE));
                 sample.set_width_request(36);
                 sample.set_tooltip_text(Some("Phosphor glyph preview"));
                 let label = gtk::Label::new(Some(&name));
