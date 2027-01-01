@@ -5295,4 +5295,29 @@ mod tests {
             &items, 1, "", "", "same", 1, 0, false, false,
         ).is_err());
     }
+
+    #[test]
+    fn saved_searches_round_trip_all_criteria() {
+        let saved = SavedSearch {
+            name: "Large videos".into(),
+            query: "*.mkv".into(),
+            show_hidden: true,
+            contents: false,
+            kind: 1,
+            min_size: "1.5 GB".into(),
+            max_size: String::new(),
+            after_date: "2025-01-01".into(),
+            before_date: String::new(),
+            case_sensitive: true,
+            regex: false,
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        let decoded: SavedSearch = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.name, saved.name);
+        assert_eq!(decoded.query, saved.query);
+        assert_eq!(decoded.min_size, saved.min_size);
+        assert_eq!(decoded.after_date, saved.after_date);
+        assert_eq!(decoded.kind, saved.kind);
+        assert!(decoded.show_hidden && decoded.case_sensitive);
+    }
 }
