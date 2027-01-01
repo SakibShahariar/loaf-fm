@@ -5930,12 +5930,14 @@ fn collect_media_metadata_from_json(
     };
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(exif_json) {
         if let Some(object) = value.as_array().and_then(|items| items.first()).and_then(|item| item.as_object()) {
-            for (key, value) in object { add(key, value); }
             let width = object.get("ImageWidth").or_else(|| object.get("ExifImageWidth"));
             let height = object.get("ImageHeight").or_else(|| object.get("ExifImageHeight"));
             if let (Some(width), Some(height)) = (width.and_then(metadata_value), height.and_then(metadata_value)) {
-                if !seen.contains(&("Camera & Photo".into(), "Dimensions".into())) {
-                    add("ImageWidth", &serde_json::Value::String(format!("{width} × {height}")));
+                add("ImageWidth", &serde_json::Value::String(format!("{width} × {height}")));
+            }
+            for (key, value) in object {
+                if !matches!(key.as_str(), "ImageWidth" | "ImageHeight" | "ExifImageWidth" | "ExifImageHeight") {
+                    add(key, value);
                 }
             }
         }
@@ -9332,6 +9334,29 @@ mod checksum_verification_tests {
         assert!(!checksum_matches("", "abc", "def"));
         assert!(!checksum_matches("  ", "abc", "def"));
         assert!(!checksum_matches("abcd", "abc", "def"));
+    }
+
+    #[test]
+    fn groups_exif_and_ffprobe_metadata_by_media_category() {
+        let exif = r#"[{"EXIF:Make":"Canon","EXIF:Model":"EOS R5","EXIF:ImageWidth":6000,"EXIF:ImageHeight":4000,"EXIF:ISO":400}]"#;
+        let probe = r#"{"format":{"duration":"12.5","bit_rate":"2500000","tags":{"title":"Demo clip","artist":"Test Artist"}},"streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"30000/1001"},{"codec_type":"audio","codec_name":"aac"}]}"#;
+        let groups = collect_media_metadata_from_json(exif, probe);
+        let photo = &groups.iter().find(|(name, _)| name == "Camera & Photo").unwrap().1;
+        assert!(photo.iter().any(|(label, value)| label == "Camera Make" && value == "Canon"));
+        assert!(photo.iter().any(|(label, value)| label == "Dimensions" && value == "6000 × 4000"));
+        let media = &groups.iter().find(|(name, _)| name == "Audio & Video").unwrap().1;
+        assert!(media.iter().any(|(label, value)| label == "Duration" && value == "12.5 s"));
+        assert!(media.iter().any(|(label, value)| label == "Artist" && value == "Test Artist"));
+        assert!(media.iter().any(|(label, value)| label == "Codec" && value == "h264"));
+    }
+
+    #[test]
+    fn ignores_empty_and_unknown_metadata_values() {
+        let groups = collect_media_metadata_from_json(
+            r#"[{"EXIF:Make":"","EXIF:Model":"unknown","EXIF:ISO":0}]"#,
+            "",
+        );
+        assert!(groups.is_empty());
     }
 
     #[cfg(unix)]
