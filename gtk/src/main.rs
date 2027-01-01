@@ -1291,12 +1291,12 @@ fn build_ui(app: &adw::Application) {
         let up = secondary_up.clone();
         secondary_location.connect_activate(move |input| {
             let raw = input.text().to_string();
-            let path = if raw.eq_ignore_ascii_case("recent") || raw == "recent://" {
-                PathBuf::from("recent://")
+            let path = if raw.eq_ignore_ascii_case("recent") || raw == "recent://" || raw.eq_ignore_ascii_case("starred") || raw == "starred://" {
+                PathBuf::from(if raw.eq_ignore_ascii_case("starred") || raw == "starred://" { "starred://" } else { "recent://" })
             } else {
                 PathBuf::from(raw)
             };
-            if path == Path::new("recent://") || parse_archive_location(&path).is_some() || path.is_dir() {
+            if path == Path::new("recent://") || path == Path::new("starred://") || parse_archive_location(&path).is_some() || path.is_dir() {
                 navigate(&nav, &path, true);
                 populate_files(&list, &path, &nav, &entry, &status_label);
                 update_navigation_buttons(&nav, &back, &forward, &up);
@@ -5220,7 +5220,7 @@ fn extract_archive_with_password(
         match receiver.try_recv() {
             Ok(Ok((created, failed))) => {
                 progress.close();
-                let refresh_path = if nav.borrow().current == Path::new("recent://") { PathBuf::from("recent://") } else { destination.clone() };
+                let refresh_path = if nav.borrow().current == Path::new("recent://") || nav.borrow().current == Path::new("starred://") { PathBuf::from("recent://") } else { destination.clone() };
                 populate_files(&list, &refresh_path, &nav, &location, &status);
                 if let Some(error) = failed {
                     status.set_text(&format!("Extracted {} item(s), with errors: {error}", created.len()));
