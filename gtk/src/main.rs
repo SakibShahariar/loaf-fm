@@ -52,6 +52,7 @@ struct Navigation {
     recursive_search_active: bool,
     trash_mode: bool,
     trash_action: Option<gtk::Button>,
+    archive_passwords: std::collections::HashMap<PathBuf, String>,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -774,7 +775,8 @@ fn build_ui(app: &adw::Application) {
                     location_entry.set_text(&target.to_string_lossy());
                     populate_files(&list, &target, &nav, &location_entry, &status_label);
                 } else {
-                    open_archive_member(&target, &status_label);
+                    let password = parse_archive_location(&target).and_then(|(archive, _)| nav.borrow().archive_passwords.get(&archive).cloned()).unwrap_or_default();
+                    open_archive_member(&target, &password, &status_label);
                 }
             } else if loaf_core::archive::is_archive(&target) {
                 let archive_root = archive_root_uri(&target);
@@ -1257,7 +1259,8 @@ fn build_ui(app: &adw::Application) {
                     populate_files(&list, &path, &nav, &entry, &status_label);
                     update_navigation_buttons(&nav, &back, &forward, &up);
                 } else {
-                    open_archive_member(&path, &status_label);
+                    let password = parse_archive_location(&path).and_then(|(archive, _)| nav.borrow().archive_passwords.get(&archive).cloned()).unwrap_or_default();
+                    open_archive_member(&path, &password, &status_label);
                 }
             } else if loaf_core::archive::is_archive(&path) {
                 let archive_root = archive_root_uri(&path);
@@ -3003,6 +3006,50 @@ fn archive_modified_epoch(value: &str) -> i64 {
     }
 }
 
+fn show_archive_browse_password_dialog(
+    parent: &gtk::Window,
+    archive_path: PathBuf,
+    location_path: PathBuf,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title("Archive Password")
+        .build();
+    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+    dialog.add_button("Open", gtk::ResponseType::Accept);
+    let password = gtk::PasswordEntry::new();
+    password.set_show_peek_icon(true);
+    password.set_placeholder_text(Some("Password"));
+    dialog.content_area().append(&password);
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    let location_path = location_path.clone();
+    let archive_path = archive_path.clone();
+    dialog.connect_response(move |dialog, response| {
+        if response == gtk::ResponseType::Accept {
+            let value = password.text().to_string();
+            if value.is_empty() {
+                status.set_text("Enter the archive password");
+                return;
+            }
+            nav.borrow_mut().archive_passwords.insert(archive_path.clone(), value);
+            dialog.close();
+            populate_files(&list, &location_path, &nav, &location, &status);
+        } else {
+            dialog.close();
+            status.set_text("Archive browsing cancelled");
+        }
+    });
+    dialog.present();
+}
+
 fn populate_archive(
     list: &gtk::ListBox,
     location_path: &Path,
@@ -3012,10 +3059,23 @@ fn populate_archive(
     location: &gtk::Entry,
     status: &gtk::Label,
 ) {
-    let archive_entries = match loaf_core::archive::list(archive_path, "") {
+    let password = nav.borrow().archive_passwords.get(archive_path).cloned().unwrap_or_default();
+    let archive_entries = match loaf_core::archive::list(archive_path, &password) {
         Ok(entries) => loaf_core::archive::with_implied_dirs(entries),
         Err(loaf_core::archive::ArchiveError::NeedPassword) => {
-            status.set_text("This archive is password-protected; extract it to access its contents");
+            if let Some(parent) = list.root().and_downcast::<gtk::Window>() {
+                show_archive_browse_password_dialog(
+                    &parent,
+                    archive_path.to_path_buf(),
+                    location_path.to_path_buf(),
+                    nav,
+                    list,
+                    location,
+                    status,
+                );
+            } else {
+                status.set_text("This archive requires a password");
+            }
             return;
         }
         Err(error) => {
@@ -3091,7 +3151,7 @@ fn populate_archive(
     ));
 }
 
-fn open_archive_member(uri: &Path, status: &gtk::Label) {
+fn open_archive_member(uri: &Path, password: &str, status: &gtk::Label) {
     let Some((archive_path, member)) = parse_archive_location(uri) else {
         status.set_text("Invalid archive member location");
         return;
@@ -3107,6 +3167,7 @@ fn open_archive_member(uri: &Path, status: &gtk::Label) {
     let (sender, receiver) = std::sync::mpsc::channel();
     let archive_for_worker = archive_path.clone();
     let member_for_worker = member.clone();
+    let password_for_worker = password.to_string();
     let output_dir_for_worker = output_dir.clone();
     std::thread::spawn(move || {
         let result = std::fs::create_dir_all(&output_dir_for_worker)
@@ -3115,7 +3176,7 @@ fn open_archive_member(uri: &Path, status: &gtk::Label) {
                 &archive_for_worker,
                 &member_for_worker,
                 &output_dir_for_worker,
-                "",
+                &password_for_worker,
             ).map_err(|error| error.to_string()));
         let _ = sender.send(result);
     });
