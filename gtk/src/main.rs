@@ -4522,9 +4522,15 @@ fn render_files(
                 gtk::Image::from_file(icon).upcast()
             }
         } else if let Some(icon) = type_icon.as_deref() {
-            let image = gtk::Image::from_icon_name(icon);
-            image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
-            image.upcast()
+            if parse_phosphor_icon_spec(icon).is_some() {
+                phosphor_icon_label(icon, (24.0 * zoom.max(0.85)).round() as i32)
+                    .map(|label| label.upcast())
+                    .unwrap_or_else(|| gtk::Image::from_icon_name(entry.system_icon).upcast())
+            } else {
+                let image = gtk::Image::from_icon_name(icon);
+                image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
+                image.upcast()
+            }
         } else {
             let image = gtk::Image::from_icon_name(entry.system_icon);
             image.set_pixel_size((24.0 * zoom.max(0.85)).round() as i32);
@@ -5022,13 +5028,19 @@ fn render_files(
                     picture.upcast()
                 }
             } else if let Some(icon_name) = type_icon.as_deref() {
-                let icon = gtk::Image::from_icon_name(icon_name);
-                icon.set_pixel_size((56.0 * zoom).round() as i32);
-                icon.set_halign(gtk::Align::Center);
-                icon.set_valign(gtk::Align::Center);
-                icon.set_vexpand(true);
-                icon.set_tooltip_text(Some("File type icon override"));
-                icon.upcast()
+                if parse_phosphor_icon_spec(icon_name).is_some() {
+                    phosphor_icon_label(icon_name, (56.0 * zoom).round() as i32)
+                        .map(|label| label.upcast())
+                        .unwrap_or_else(|| gtk::Image::from_icon_name(entry.system_icon).upcast())
+                } else {
+                    let icon = gtk::Image::from_icon_name(icon_name);
+                    icon.set_pixel_size((56.0 * zoom).round() as i32);
+                    icon.set_halign(gtk::Align::Center);
+                    icon.set_valign(gtk::Align::Center);
+                    icon.set_vexpand(true);
+                    icon.set_tooltip_text(Some("File type icon override"));
+                    icon.upcast()
+                }
             } else if supports_preview {
                 let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(&path));
                 picture.set_size_request((76.0 * zoom).round() as i32, (68.0 * zoom).round() as i32);
@@ -6208,6 +6220,22 @@ fn set_file_type_icon(key: &str, icon_name: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
     let bytes = serde_json::to_vec_pretty(&icons).map_err(|e| e.to_string())?;
     loaf_core::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())
+}
+
+fn set_file_type_phosphor_icon(key: &str, name: &str, weight: &str, color: &str) -> Result<(), String> {
+    if key.is_empty() || phosphor::codepoint(name).is_none() || phosphor::font_family(weight).is_none() {
+        return Err("Choose a valid file type, Phosphor glyph, and weight.".into());
+    }
+    if !color.is_empty() && !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err("Use a six-digit hexadecimal color such as #5e5ce6.".into());
+    }
+    let spec = serde_json::json!({"kind":"glyph","name":name,"color":color,"weight":weight}).to_string();
+    let mut icons = load_file_type_icon_map();
+    icons.insert(key.to_string(), spec);
+    let path = file_type_icon_map_path();
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
+    let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
+    loaf_core::util::write_atomic(&path, &bytes).map_err(|error| error.to_string())
 }
 
 fn clear_file_type_icon(key: &str) -> Result<(), String> {
