@@ -1,0 +1,74 @@
+# GTK4 port — Qt parity ledger
+
+The Qt frontend on `main` is the behavioral and visual reference. The GTK frontend is not considered complete merely because it builds or has a usable file browser. Every user-visible workflow must be implemented and compared against Qt before this port can be called 1:1.
+
+This ledger is intentionally conservative: **Partial** means that a basic path exists but important Qt behavior, options, edge cases, or visual details are still missing. **Not started** means there is no equivalent GTK workflow yet.
+
+## File navigation and browsing
+
+| Qt area | GTK status | Remaining parity work |
+|---|---|---|
+| `qml/FilePane.qml`, `src/pane.rs` | Partial | Match all view modes, density/zoom levels, grouping, headers, selection semantics, navigation history, path completion, and per-folder view preferences. |
+| Tabs and split panes in `qml/main.qml` | Partial | Compare tab lifecycle, reorder, restore, split-pane history, active-pane focus, pane-specific actions, and persistence against Qt. |
+| `src/listing.rs` | Partial | Shared scan/sort/filter is reused; complete incremental updates, grouping, date buckets, hidden/backup handling, thumbnail policy, and all sort keys. |
+| Sidebar in `qml/Sidebar.qml` | Partial | XDG places, bookmarks, Starred, and Trash have a basic surface; still need custom tabs, sections, devices, network, collapse/reorder/edit, drag/drop, and full sidebar settings. |
+| Search in `qml/main.qml`, `src/search.rs` | Partial | Recursive/content search, type/size/date/case/regex filters, home scope, and relevance ranking exist; add saved searches, search-scope transitions, result actions/details, and exact Qt behavior. |
+| Drag and drop | Not started | File drops, internal moves/copies, sidebar targets, trash drops, URI lists, and conflict handling. |
+| Clipboard | Partial | Native file actions exist in places; match Qt copy/cut/paste, path copying, cross-pane clipboard, and MTP clipboard behavior. |
+
+## File operations and lifecycle
+
+| Qt area | GTK status | Remaining parity work |
+|---|---|---|
+| `src/fsops.rs`, `src/transfer.rs` | Partial | Copy/move/trash and basic conflict handling exist; integrate full operation lifecycle, progress, pause/resume/cancel/reset, rollback, undo/redo, queueing, and error aggregation. |
+| `qml/OperationsPanel.qml` | Not started | Persistent operation cards, aggregate progress, pause/resume, cancel, reset, details, and lifecycle behavior across app hide/restart. |
+| Rename and `qml/BatchRenameDialog.qml` | Partial | Single rename exists; implement find/replace, regex, pattern numbering, case conversion, previews, collision validation, and safe batch execution. |
+| `src/trash.rs` | Partial | Trash view, restore, permanent delete, and empty-trash confirmation exist; match multi-select restore/delete, trash metadata, volume trash, empty-trash safeguards, and edge cases. |
+| `src/archive.rs`, `src/zip*.rs`, `src/opened.rs` | Not started | Browse, extract, create, update, password-protected archives, member operations, open-archive recovery, and conflict workflows. |
+| Create/template operations | Partial | New folder exists; create file, templates, duplicate, links, and all Qt validations remain. |
+| Properties in `qml/PropertiesDialog.qml`, `src/info.rs` | Partial | Basic asynchronous metadata exists; implement all tabs, recursive folder size, checksums/verification, permissions editing, default app, extra metadata, disk usage, and custom icon editing. |
+
+## Preview, editors, and document handling
+
+| Qt area | GTK status | Remaining parity work |
+|---|---|---|
+| `qml/QuickLook.qml`, `src/info.rs` | Partial | Basic raster/text preview exists; implement audio/video/GIF playback, PDF/document pages, office/EPUB previews, archive browsing, syntax highlighting, markdown rendering, zoom/pan, resize/move, links, and multiple preview windows. |
+| `qml/editor/*`, `src/editor.rs` | Not started | Text editor, Markdown, image editing/annotation/crop, PDF editing, office editing, EPUB reader, font viewer, media player/editor, tabs, save/recovery, and unsaved-change handling. |
+| `src/markdown.rs`, `src/pdf*.rs`, `src/office/*`, `src/video.rs`, `src/epub.rs` | Not started | Reuse the existing Rust engines through the shared core and provide matching GTK presentation and interaction. |
+
+## Devices, storage, and external services
+
+| Qt area | GTK status | Remaining parity work |
+|---|---|---|
+| PC/storage view: `qml/PCView.qml`, `src/drives.rs`, `src/disk_usage.rs` | Not started | Drive cards, usage, mount/unmount/eject, unlock/lock, labels, format, flash image, Btrfs, and safe confirmations. |
+| Device view: `qml/DeviceView.qml`, `src/device_page.rs`, `src/mtp*.rs` | Not started | MTP browsing/transfers, phone actions, progress, clipboard, and device lifecycle. |
+| Network: `src/network.rs`, `src/smb.rs`, `src/ssh.rs` | Not started | SMB/SFTP/SSH/WebDAV mounts, saved profiles, credentials, discovery, reconnect, and failure handling. |
+| Cloud: `src/accounts.rs`, `src/rclone.rs`, `qml/CloudAccountsDialog.qml` | Not started | Provider login, token flows, account management, cloud browsing, and mount lifecycle. |
+| Sharing: `src/share*.rs`, `qml/ShareLinkDialog.qml` | Not started | Share links, local server/tunnel lifecycle, QR codes, active streams, access control, and stop/remove flows. |
+| LocalSend / KDE Connect / Syncthing | Not started | Discovery, device selection, send/receive, pairing, sync setup/status, and background lifecycle. |
+
+## Settings and application shell
+
+| Qt area | GTK status | Remaining parity work |
+|---|---|---|
+| `qml/SettingsView.qml` | Not started | Full searchable settings shell, lazy tab loading, category navigation, and persistent settings storage. |
+| Appearance, text, files, behavior, defaults, accessibility | Not started | Match all Qt options, defaults, dependencies, preview behavior, and live application. |
+| Network, sync, share, shortcuts, experimental, about, developer | Not started | Match each settings page and its complete backend workflows. |
+| Top bar and sidebar editors | Not started | User-configurable action order/visibility and sidebar organization. |
+| Themes, icons, fonts, localization | Partial | System icons are used; match Loaf theme tokens, custom icons, typography, language selection, and translated strings. |
+| Notifications, toast, dialogs, menus | Partial | Basic GTK dialogs/status exist; reproduce Qt interaction states, severity, timing, keyboard behavior, and visual language. |
+| Startup, single-instance, portal/picker mode, admin mode | Not started | Match application startup and integration modes. |
+| Diagnostics and developer gallery | Not started | Build diagnostics, logs, component gallery, experimental controls, and update information. |
+
+## Cross-cutting acceptance criteria
+
+- [ ] Each Qt workflow has a corresponding GTK workflow with the same observable result.
+- [ ] Keyboard shortcuts, focus order, accessibility names, mouse gestures, context menus, and drag/drop match Qt.
+- [ ] Long-running work remains responsive and has the same pause/resume/cancel/restart semantics.
+- [ ] Errors, partial success, conflicts, rollback, and app shutdown/restart are handled consistently.
+- [ ] Preferences, tabs, per-folder state, recent items, bookmarks, and operation history persist as in Qt.
+- [ ] Visual comparison covers normal, hover, pressed, selected, disabled, loading, empty, error, compact, and HiDPI states.
+- [ ] Test coverage includes large directories, inaccessible paths, symlinks, duplicate names, removable media, remote mounts, and interrupted operations.
+- [ ] CI passes and a real Fedora/GNOME Wayland run has been compared with the Qt frontend.
+
+**Release rule:** Do not mark the GTK4 port complete while any section above remains Partial or Not started. Platform-specific differences must be documented with an explicit equivalent behavior, not silently omitted.
