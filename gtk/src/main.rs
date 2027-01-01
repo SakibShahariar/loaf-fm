@@ -442,7 +442,7 @@ fn build_ui(app: &adw::Application) {
             }
             if let Some(parent) = parent.upgrade() {
                 show_batch_rename_dialog(
-                    &parent,
+                    parent.upcast_ref(),
                     &items,
                     &nav,
                     &list,
