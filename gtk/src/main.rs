@@ -3214,6 +3214,10 @@ fn render_files(
         let properties_button = gtk::Button::with_label("Properties…");
         properties_button.add_css_class("flat");
         menu.append(&properties_button);
+        let open_with_button = gtk::Button::with_label("Open With…");
+        open_with_button.add_css_class("flat");
+        open_with_button.set_visible(!nav.borrow().trash_mode && target.is_file());
+        menu.append(&open_with_button);
         let rename_button = gtk::Button::with_label("Rename…");
         rename_button.add_css_class("flat");
         menu.append(&rename_button);
@@ -3274,6 +3278,25 @@ fn render_files(
         properties_button.connect_clicked(move |_| {
             if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
                 show_properties_dialog(&window, &properties_target);
+            }
+        });
+        let open_with_target = target.clone();
+        let open_with_nav = nav_weak.clone();
+        let open_with_window = window_weak.clone();
+        let open_with_status = status_ref.clone();
+        open_with_button.connect_clicked(move |_| {
+            if let Some(window) = open_with_window.as_ref().and_then(|weak| weak.upgrade()) {
+                let paths = if let Some(nav) = open_with_nav.upgrade() {
+                    let state = nav.borrow();
+                    if state.view.selected_paths().contains(&open_with_target) {
+                        state.view.selected_paths().iter().filter(|path| path.is_file()).cloned().collect::<Vec<_>>()
+                    } else {
+                        vec![open_with_target.clone()]
+                    }
+                } else {
+                    vec![open_with_target.clone()]
+                };
+                show_open_with_dialog(&window, &paths, &open_with_status);
             }
         });
 
