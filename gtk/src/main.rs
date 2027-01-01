@@ -387,7 +387,7 @@ fn build_ui(app: &adw::Application) {
     ));
     for bookmark in loaf_core::xdg::bookmarks() {
         if let Some(path) = bookmark.path().filter(|path| path.is_dir()) {
-            if !places.iter().any(|(_, _, existing)| existing == &path) {
+            if !places.iter().any(|(_, _, existing, _)| existing == &path) {
                 places.push(("folder-symbolic".into(), bookmark.display_name(), path, true));
             }
         }
