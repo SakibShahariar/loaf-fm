@@ -6376,6 +6376,33 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     verification_row.append(&verification_result);
     verification_row.set_visible(false);
     content.append(&verification_row);
+    let checksum_copy_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let copy_md5_button = gtk::Button::with_label("Copy MD5");
+    let copy_sha256_button = gtk::Button::with_label("Copy SHA-256");
+    checksum_copy_row.append(&copy_md5_button);
+    checksum_copy_row.append(&copy_sha256_button);
+    checksum_copy_row.set_visible(false);
+    content.append(&checksum_copy_row);
+    {
+        let values = checksum_values.clone();
+        copy_md5_button.connect_clicked(move |_| {
+            if let Some((md5, _)) = values.borrow().as_ref() {
+                if let Some(display) = gtk::gdk::Display::default() {
+                    display.clipboard().set_text(md5);
+                }
+            }
+        });
+    }
+    {
+        let values = checksum_values.clone();
+        copy_sha256_button.connect_clicked(move |_| {
+            if let Some((_, sha256)) = values.borrow().as_ref() {
+                if let Some(display) = gtk::gdk::Display::default() {
+                    display.clipboard().set_text(sha256);
+                }
+            }
+        });
+    }
     {
         let values = checksum_values.clone();
         let result = verification_result.clone();
@@ -6532,6 +6559,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
         let output = extra_details.clone();
         let values = checksum_values.clone();
         let verification_row = verification_row.clone();
+        let checksum_copy_row = checksum_copy_row.clone();
         checksum_button.connect_clicked(move |button| {
             button.set_sensitive(false);
             output.set_text("Calculating checksums…");
@@ -6548,6 +6576,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
                         output.set_text(&format!("MD5: {md5}\nSHA-256: {sha256}"));
                         *values.borrow_mut() = Some((md5, sha256));
                         verification_row.set_visible(true);
+                        checksum_copy_row.set_visible(true);
                         button.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }
