@@ -6786,37 +6786,51 @@ fn show_properties_dialog(
     summary_grid.attach(&make_stat_tile(if is_dir { "Items inside" } else { "On disk" }, if is_dir { "Calculating…" } else { &allocated_size }), 1, 0, 1, 1);
     summary_grid.attach(&make_stat_tile("Type", kind), 2, 0, 1, 1);
     overview_page.append(&summary_grid);
-    let mut facts = vec![format!("Type: {kind}"), format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display())];
+    let timestamp_grid = gtk::Grid::new();
+    timestamp_grid.set_column_spacing(8);
+    let format_time = |timestamp: Option<std::time::SystemTime>| {
+        timestamp
+            .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|age| gtk::glib::DateTime::from_unix_local(age.as_secs() as i64).ok())
+            .and_then(|date| date.format("%x %H:%M").ok())
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "Unknown".into())
+    };
     if let Some(meta) = target_metadata.as_ref() {
-        if meta.is_file() {
-            facts.push(format!("Size: {} ({})", format_size(meta.len()), meta.len()));
-        }
-        for (label, timestamp) in [
-            ("Created", meta.created()),
-            ("Modified", meta.modified()),
-            ("Opened", meta.accessed()),
+        for (column, label, timestamp) in [
+            (0, "Created", format_time(meta.created().ok())),
+            (1, "Modified", format_time(meta.modified().ok())),
+            (2, "Opened", format_time(meta.accessed().ok())),
         ] {
-            if let Ok(timestamp) = timestamp {
-                if let Ok(age) = timestamp.duration_since(std::time::UNIX_EPOCH) {
-                    if let Ok(date) = gtk::glib::DateTime::from_unix_local(age.as_secs() as i64) {
-                        if let Ok(formatted) = date.format("%x %H:%M:%S") {
-                            facts.push(format!("{label}: {formatted}"));
-                        }
-                    }
-                }
-            }
+            timestamp_grid.attach(&make_stat_tile(label, &timestamp), column, 0, 1, 1);
         }
     }
+    overview_page.append(&timestamp_grid);
+    let location_card = gtk::Box::new(gtk::Orientation::Vertical, 5);
+    location_card.add_css_class("card");
+    location_card.set_margin_top(6);
+    location_card.set_margin_bottom(6);
+    location_card.set_margin_start(10);
+    location_card.set_margin_end(10);
+    let location_title = gtk::Label::new(Some("Location"));
+    location_title.set_xalign(0.0);
+    location_title.add_css_class("dim-label");
+    location_card.append(&location_title);
+    let location_value = gtk::Label::new(Some(&path.parent().unwrap_or(Path::new("/")).display().to_string()));
+    location_value.set_xalign(0.0);
+    location_value.set_selectable(true);
+    location_value.set_wrap(true);
+    location_card.append(&location_value);
     if is_symlink {
         if let Ok(target) = std::fs::read_link(path) {
-            facts.push(format!("Link target: {}", target.display()));
+            let target_value = gtk::Label::new(Some(&format!("→ {}", target.display())));
+            target_value.set_xalign(0.0);
+            target_value.set_wrap(true);
+            target_value.add_css_class("dim-label");
+            location_card.append(&target_value);
         }
     }
-    let overview_facts = gtk::Label::new(Some(&facts.join("\n")));
-    overview_facts.set_xalign(0.0);
-    overview_facts.set_selectable(true);
-    overview_facts.set_wrap(true);
-    overview_page.append(&overview_facts);
+    overview_page.append(&location_card);
     let overview_size_result = gtk::Label::new(Some(if is_real_dir { "Calculating folder size…" } else { "" }));
     overview_size_result.set_xalign(0.0);
     overview_size_result.set_wrap(true);
