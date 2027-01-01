@@ -5930,9 +5930,7 @@ fn set_custom_icon_for_path(item: &Path, source: &Path) -> Result<(), String> {
     let destination = directory.join(format!("{:016x}-{stamp}.{extension}", std::process::id()));
     std::fs::copy(source, &destination).map_err(|error| error.to_string())?;
     let mut icons = load_custom_icon_map();
-    if let Some(previous) = icons.insert(item.to_string_lossy().into_owned(), destination.to_string_lossy().into_owned()) {
-        if !previous.starts_with("theme:") { let _ = std::fs::remove_file(previous); }
-    }
+    let previous = icons.insert(item.to_string_lossy().into_owned(), destination.to_string_lossy().into_owned());
     let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
     let map_path = custom_icon_map_path();
     if let Some(parent) = map_path.parent() {
@@ -5941,6 +5939,9 @@ fn set_custom_icon_for_path(item: &Path, source: &Path) -> Result<(), String> {
     if let Err(error) = loaf_core::util::write_atomic(&map_path, &bytes) {
         let _ = std::fs::remove_file(&destination);
         return Err(error.to_string());
+    }
+    if let Some(previous) = previous.filter(|value| !value.starts_with("theme:")) {
+        let _ = std::fs::remove_file(previous);
     }
     Ok(())
 }
@@ -5958,15 +5959,17 @@ fn set_theme_icon_for_path(item: &Path, icon_name: &str) -> Result<(), String> {
         return Err("That icon is no longer available in the current icon theme.".into());
     }
     let mut icons = load_custom_icon_map();
-    if let Some(previous) = icons.insert(item.to_string_lossy().into_owned(), format!("theme:{icon_name}")) {
-        if !previous.starts_with("theme:") { let _ = std::fs::remove_file(previous); }
-    }
+    let previous = icons.insert(item.to_string_lossy().into_owned(), format!("theme:{icon_name}"));
     let map_path = custom_icon_map_path();
     if let Some(parent) = map_path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let bytes = serde_json::to_vec_pretty(&icons).map_err(|error| error.to_string())?;
-    loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())
+    loaf_core::util::write_atomic(&map_path, &bytes).map_err(|error| error.to_string())?;
+    if let Some(previous) = previous.filter(|value| !value.starts_with("theme:")) {
+        let _ = std::fs::remove_file(previous);
+    }
+    Ok(())
 }
 
 fn move_custom_icon_mapping(from: &Path, to: &Path) -> Result<(), String> {
