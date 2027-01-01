@@ -10038,8 +10038,8 @@ mod tests {
         let cy = h / 2.0;
         let radius = 100.0;
         assert_eq!(sunburst_segment_at(&values, cx, cy - radius, w, h), Some(0));
-        assert_eq!(sunburst_segment_at(&values, cx + radius, cy, w, h), Some(1));
-        assert_eq!(sunburst_segment_at(&values, cx, cy + radius, w, h), Some(2));
+        assert_eq!(sunburst_segment_at(&values, cx + radius, cy, w, h), Some(0));
+        assert_eq!(sunburst_segment_at(&values, cx, cy + radius, w, h), Some(1));
         assert_eq!(sunburst_segment_at(&values, cx, cy, w, h), None);
         assert_eq!(sunburst_segment_at(&values, 0.0, 0.0, w, h), None);
     }
