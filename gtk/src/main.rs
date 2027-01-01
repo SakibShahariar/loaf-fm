@@ -3923,6 +3923,83 @@ fn render_files(
         row.set_activatable(true);
         row.set_child(Some(&line));
 
+        // Accept external file drops on directory rows. COPY is deliberately
+        // the only advertised action until Loaf owns both ends of an internal
+        // drag; acknowledging MOVE here could make the source app delete data
+        // before Loaf has safely committed its transfer.
+        if is_dir && !nav.borrow().trash_mode
+            && !nav.borrow().current.to_string_lossy().starts_with("archive://")
+        {
+            let drop_target = gtk::DropTarget::new(
+                gtk::gdk::FileList::static_type(),
+                gtk::gdk::DragAction::COPY,
+            );
+            let target_dir = path.clone();
+            let parent_weak = list.root().and_downcast::<gtk::Window>()
+                .map(|window| window.downgrade());
+            let drop_nav = Rc::downgrade(nav);
+            let drop_list = list.downgrade();
+            let drop_location = location.clone();
+            let drop_status = status.clone();
+            drop_target.connect_drop(move |_, value, _, _| {
+                let Ok(files) = value.get::<gtk::gdk::FileList>() else { return false };
+                let sources: Vec<PathBuf> = files.files().into_iter()
+                    .filter_map(|file| file.path()).collect();
+                if sources.is_empty() { return false; }
+                let (Some(parent), Some(nav), Some(list)) = (
+                    parent_weak.as_ref().and_then(|weak| weak.upgrade()),
+                    drop_nav.upgrade(),
+                    drop_list.upgrade(),
+                ) else { return false };
+                let mut reserved = std::collections::HashSet::<PathBuf>::new();
+                let mut transfers = Vec::new();
+                let mut skipped = 0usize;
+                for source in sources {
+                    if std::fs::symlink_metadata(&source).is_err()
+                        || source == target_dir || target_dir.starts_with(&source)
+                    {
+                        skipped += 1;
+                        continue;
+                    }
+                    let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
+                        skipped += 1;
+                        continue;
+                    };
+                    let destination = loaf_core::fsops::unique_name_avoiding(
+                        &target_dir, name, &|candidate| reserved.contains(candidate),
+                    );
+                    reserved.insert(destination.clone());
+                    transfers.push((source, destination));
+                }
+                if transfers.is_empty() { return false; }
+                let refresh_dir = target_dir.clone();
+                let refresh_nav = nav.clone();
+                let refresh_list = list.clone();
+                let refresh_location = drop_location.clone();
+                let refresh_status = drop_status.clone();
+                start_transfer_with_progress(
+                    &parent, transfers, false, skipped,
+                    move |completed, failed, skipped, cancelled, error| {
+                        populate_files(&refresh_list, &refresh_dir, &refresh_nav,
+                            &refresh_location, &refresh_status);
+                        let message = if cancelled {
+                            format!("Drop cancelled after {completed} item(s)")
+                        } else if failed > 0 {
+                            format!("Dropped {completed} item(s), {failed} failed, {skipped} skipped")
+                        } else {
+                            format!("Dropped {completed} item(s), {skipped} skipped")
+                        };
+                        refresh_status.set_text(&message);
+                        if let Some(error) = error {
+                            refresh_status.set_tooltip_text(Some(&error));
+                        }
+                    },
+                );
+                true
+            });
+            row.add_controller(drop_target);
+        }
+
         // A native GTK popover exposes the existing freedesktop Trash service.
         let popover = gtk::Popover::new();
         let menu = gtk::Box::new(gtk::Orientation::Vertical, 4);
