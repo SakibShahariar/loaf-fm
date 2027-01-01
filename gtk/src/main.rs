@@ -4249,12 +4249,63 @@ fn office_page_label(html: &str, scale: f64) -> gtk::Label {
     label
 }
 
+fn append_office_html_widgets(parent: &gtk::Box, html: &str, scale: f64) {
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0usize;
+    loop {
+        let Some(relative) = lower[cursor..].find("<img") else {
+            let tail = &html[cursor..];
+            if !tail.trim().is_empty() {
+                parent.append(&office_page_label(tail, scale));
+            }
+            break;
+        };
+        let start = cursor + relative;
+        let text = &html[cursor..start];
+        if !text.trim().is_empty() {
+            parent.append(&office_page_label(text, scale));
+        }
+        let Some(end_rel) = html[start..].find('>') else { break };
+        let end = start + end_rel + 1;
+        let tag = &html[start + 1..end - 1];
+        let alt = epub_html_attribute(tag, "alt").unwrap_or_else(|| "Document image".into());
+        let source = epub_html_attribute(tag, "src").unwrap_or_default();
+        let image = if source.starts_with("file://") {
+            gtk::gio::File::for_uri(&source).path()
+        } else if !source.is_empty() && !source.starts_with('/') {
+            PathBuf::from(source).canonicalize().ok()
+        } else {
+            None
+        };
+        if let Some(path) = image.filter(|path| path.is_file()) {
+            let picture = gtk::Picture::for_file(&gtk::gio::File::for_path(path));
+            picture.set_can_shrink(true);
+            picture.set_keep_aspect_ratio(true);
+            picture.set_hexpand(true);
+            picture.set_halign(gtk::Align::Start);
+            picture.set_margin_top(8);
+            picture.set_margin_bottom(8);
+            parent.append(&picture);
+        } else if source.starts_with("http://") || source.starts_with("https://") {
+            let link = gtk::LinkButton::with_label(&source, &format!("Open image: {alt}"));
+            link.set_halign(gtk::Align::Start);
+            parent.append(&link);
+        } else {
+            let label = gtk::Label::new(Some(&format!("[Image unavailable: {alt}]")));
+            label.add_css_class("dim-label");
+            label.set_xalign(0.0);
+            parent.append(&label);
+        }
+        cursor = end;
+    }
+}
+
 fn render_office_document_page(content: &gtk::Box, pages: &[String], index: usize, page_label: &gtk::Label, scale: f64) {
     while let Some(child) = content.first_child() {
         content.remove(&child);
     }
     if let Some(html) = pages.get(index) {
-        content.append(&office_page_label(html, scale));
+        append_office_html_widgets(content, html, scale);
     }
     page_label.set_text(&format!("Page {} of {}", index + 1, pages.len()));
 }
