@@ -14,14 +14,14 @@ This ledger is intentionally conservative: **Partial** means that a basic path e
 | Sidebar in `qml/Sidebar.qml` | Partial | Recent, XDG places, bookmarks, Starred, and Trash have a basic surface; still need custom tabs, sections, devices, network, collapse/reorder/edit, drag/drop, and full sidebar settings. |
 | Search in `qml/main.qml`, `src/search.rs` | Partial | Recursive/content search, type/size/date/case/regex filters, home scope, relevance ranking, and persistent saved searches exist; finish search-scope transitions, result actions/details, and exact Qt behavior. |
 | Drag and drop | Not started | File drops, internal moves/copies, sidebar targets, trash drops, URI lists, and conflict handling. |
-| Clipboard and Open With | Partial | Pane-aware in-app copy/cut/paste with cross-pane paste and keyboard shortcuts now exist; match Qt system URI clipboard interoperability, app compatibility across mixed selections, Loaf internal-app choice, path copying, and MTP clipboard behavior. |
+| Clipboard and Open With | Partial | Pane-aware copy/cut/paste, cross-pane paste, keyboard shortcuts, and publishing freedesktop URI-list plus GNOME copied-files clipboard targets exist; receiving external file clipboard payloads, app compatibility across mixed selections, Loaf internal-app choice, path copying, and MTP clipboard behavior remain. |
 
 ## File operations and lifecycle
 
 | Qt area | GTK status | Remaining parity work |
 |---|---|---|
 | `src/fsops.rs`, `src/transfer.rs` | Partial | Copy/move/trash and basic conflict handling exist; integrate full operation lifecycle, progress, pause/resume/cancel/reset, rollback, undo/redo, queueing, and error aggregation. |
-| `qml/OperationsPanel.qml` | Not started | Persistent operation cards, aggregate progress, pause/resume, cancel, reset, details, and lifecycle behavior across app hide/restart. |
+| `qml/OperationsPanel.qml` | Partial | Copy/move operations have a modal progress window with byte progress, current item, pause/resume, cancel, and safe cleanup; persistent operation cards, aggregate queue, reset/details, and lifecycle behavior across app hide/restart remain. |
 | Rename and `qml/BatchRenameDialog.qml` | Partial | Single rename and batch find/replace, regex, numbered patterns, case conversion, previews, collision validation, and rollback-safe execution exist; finish parity for validation details, undo/redo integration, selection edge cases, and exact messages. |
 | `src/trash.rs` | Partial | Trash view, restore, permanent delete, and empty-trash confirmation exist; match multi-select restore/delete, trash metadata, volume trash, empty-trash safeguards, and edge cases. |
 | `src/archive.rs`, `src/zip*.rs`, `src/opened.rs` | Partial | Shared archive engine, virtual archive browsing, member opening, staged/cancellable extraction, password prompts, and basic ZIP/7z/tar creation exist; add archive editing/member operations, updates, password persistence and password-protected member editing, open-archive recovery, and full conflict workflows. |
