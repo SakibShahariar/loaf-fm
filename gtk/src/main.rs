@@ -3006,9 +3006,28 @@ fn selected_preview_path(nav: &Rc<RefCell<Navigation>>) -> Option<PathBuf> {
     selected
 }
 
+fn archive_preview_passwords() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, String>> {
+    static PASSWORDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, String>>> =
+        std::sync::OnceLock::new();
+    PASSWORDS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn archive_preview_password(archive: &Path) -> String {
+    archive_preview_passwords().lock().ok()
+        .and_then(|passwords| passwords.get(archive).cloned())
+        .unwrap_or_default()
+}
+
+fn remember_archive_preview_password(archive: &Path, password: String) {
+    if let Ok(mut passwords) = archive_preview_passwords().lock() {
+        passwords.insert(archive.to_path_buf(), password);
+    }
+}
+
 fn preview_archive_member(parent: &gtk::Window, uri: &Path) {
     let Some((archive_path, member)) = parse_archive_location(uri) else { return };
-    preview_archive_member_with_password(parent, archive_path, member, String::new());
+    let password = archive_preview_password(&archive_path);
+    preview_archive_member_with_password(parent, archive_path, member, password);
 }
 
 fn preview_archive_member_with_password(
@@ -3084,7 +3103,8 @@ fn preview_archive_member_with_password(
                         let value = password.text().to_string();
                         if value.is_empty() { return; }
                         dialog.close();
-                        preview_archive_member_with_password(parent.as_ref(), archive.clone(), member.clone(), value);
+                        remember_archive_preview_password(&archive, value.clone());
+                        preview_archive_member_with_password(&parent, archive.clone(), member.clone(), value);
                     } else {
                         dialog.close();
                     }
@@ -3253,6 +3273,7 @@ fn load_archive_preview_entries(
                             return;
                         }
                         dialog.close();
+                        remember_archive_preview_password(&archive, value.clone());
                         load_archive_preview_entries(
                             archive.clone(), value, list.clone(), breadcrumb.clone(),
                             status.clone(), up.clone(), parent.clone(), current.clone(),
@@ -3326,7 +3347,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
         });
     }
     load_archive_preview_entries(
-        archive.to_path_buf(), String::new(), list, breadcrumb, status, up,
+        archive.to_path_buf(), archive_preview_password(archive), list, breadcrumb, status, up,
         parent.clone(), current, entries_state,
     );
 }
