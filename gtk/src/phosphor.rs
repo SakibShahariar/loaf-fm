@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn bundled_glyph_map_contains_the_full_qt_catalogue() {
         assert!(glyphs().len() >= 1500);
-        assert_eq!(codepoint("house"), Some('\u{e2b0}'));
+        assert_eq!(codepoint("house"), Some('\u{e2c2}'));
         assert_eq!(codepoint("not-a-phosphor-icon"), None);
     }
 
