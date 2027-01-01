@@ -6691,6 +6691,12 @@ fn show_properties_dialog(
     {
         use std::os::unix::fs::MetadataExt;
         let current_mode = metadata.as_ref().map(|value| value.mode() & 0o777).unwrap_or(0o644);
+        if let Some(value) = metadata.as_ref() {
+            let ownership = gtk::Label::new(Some(&format!("Owner ID: {} · Group ID: {}", value.uid(), value.gid())));
+            ownership.set_xalign(0.0);
+            ownership.add_css_class("dim-label");
+            permissions_page.append(&ownership);
+        }
         let permission_grid = gtk::Grid::new();
         permission_grid.set_column_spacing(14);
         permission_grid.set_row_spacing(6);
