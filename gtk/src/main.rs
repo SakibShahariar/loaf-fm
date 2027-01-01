@@ -6428,7 +6428,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     folder_size_result.set_xalign(0.0);
     folder_size_result.set_wrap(true);
     storage_page.append(&folder_size_result);
-    let storage_note = gtk::Label::new(Some("Filesystem capacity and per-folder disk-usage breakdown are not yet available in this GTK port."));
+    let storage_note = gtk::Label::new(Some("Calculate a folder's logical size or inspect the capacity of the filesystem containing this item. Per-folder allocated-space visualization is still pending."));
     storage_note.set_xalign(0.0);
     storage_note.set_wrap(true);
     storage_note.add_css_class("dim-label");
