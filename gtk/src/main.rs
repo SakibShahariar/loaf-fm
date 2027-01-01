@@ -202,6 +202,9 @@ fn build_ui(app: &adw::Application) {
     let new_folder_button = gtk::Button::with_label("New Folder");
     new_folder_button.set_tooltip_text(Some("Create a folder in the current location (Ctrl+Shift+N)"));
     toolbar.append(&new_folder_button);
+    let batch_rename_button = gtk::Button::with_label("Batch Rename…");
+    batch_rename_button.set_tooltip_text(Some("Rename multiple selected items with a pattern or find-and-replace"));
+    toolbar.append(&batch_rename_button);
     let empty_trash_button = gtk::Button::with_label("Empty Trash…");
     empty_trash_button.set_tooltip_text(Some("Permanently delete every item in Trash"));
     empty_trash_button.set_visible(false);
@@ -413,6 +416,42 @@ fn build_ui(app: &adw::Application) {
     }
 
     let status = gtk::Label::new(None);
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location_entry = location.clone();
+        let status_label = status.clone();
+        let parent = window.downgrade();
+        batch_rename_button.connect_clicked(move |_| {
+            let (items, searching) = {
+                let state = nav.borrow();
+                let selected = state.view.selected_paths();
+                let items = state.view.entries().iter()
+                    .filter(|entry| selected.contains(&PathBuf::from(&entry.path)))
+                    .map(|entry| (PathBuf::from(&entry.path), entry.name.clone(), entry.is_dir))
+                    .collect::<Vec<_>>();
+                (items, state.recursive_search_active)
+            };
+            if searching {
+                status_label.set_text("Finish recursive search before batch renaming");
+                return;
+            }
+            if items.len() < 2 {
+                status_label.set_text("Select at least two items to batch rename");
+                return;
+            }
+            if let Some(parent) = parent.upgrade() {
+                show_batch_rename_dialog(
+                    &parent,
+                    &items,
+                    &nav,
+                    &list,
+                    &location_entry,
+                    &status_label,
+                );
+            }
+        });
+    }
     {
         let nav = navigation.clone();
         let list = file_list.clone();
@@ -3450,6 +3489,311 @@ fn attach_grid_actions(
         };
         trash_selected(&trash_target, &nav, &list, &trash_location, &trash_status);
     });
+}
+
+fn batch_rename_preview(
+    items: &[(PathBuf, String, bool)],
+    mode: u32,
+    find: &str,
+    replace: &str,
+    pattern: &str,
+    start_number: u64,
+    case_mode: u32,
+    use_regex: bool,
+    match_case: bool,
+) -> Result<(Vec<(PathBuf, PathBuf)>, String), String> {
+    let matcher = if mode == 0 && !find.is_empty() {
+        let expression = if use_regex { find.to_string() } else { regex::escape(find) };
+        Some(regex::RegexBuilder::new(&expression)
+            .case_insensitive(!match_case)
+            .build()
+            .map_err(|error| format!("Invalid regular expression: {error}"))?)
+    } else {
+        None
+    };
+    let number_pattern = regex::Regex::new(r"#+").expect("static numbering regex");
+    let sources: std::collections::HashSet<PathBuf> =
+        items.iter().map(|(path, _, _)| path.clone()).collect();
+    let mut targets = std::collections::HashSet::new();
+    let mut pairs = Vec::new();
+    let mut lines = Vec::new();
+
+    for (index, (path, original, is_dir)) in items.iter().enumerate() {
+        let (base, extension) = if !is_dir {
+            match original.rfind('.') {
+                Some(dot) if dot > 0 => (&original[..dot], &original[dot..]),
+                _ => (original.as_str(), ""),
+            }
+        } else {
+            (original.as_str(), "")
+        };
+        let new_name = match mode {
+            0 => matcher.as_ref().map_or_else(
+                || original.clone(),
+                |re| format!("{}{}", re.replace_all(base, replace), extension),
+            ),
+            1 => {
+                let number = start_number.saturating_add(index as u64);
+                let mut value = number_pattern.replace_all(pattern, |captures: &regex::Captures<'_>| {
+                    format!("{:0width$}", number, width = captures[0].len())
+                }).to_string();
+                value = value.replace("[name]", base)
+                    .replace("[ext]", extension.strip_prefix('.').unwrap_or(extension));
+                if !pattern.contains("[ext]") {
+                    value.push_str(extension);
+                }
+                value
+            }
+            _ => {
+                let converted = match case_mode {
+                    0 => base.to_lowercase(),
+                    1 => base.to_uppercase(),
+                    _ => {
+                        let mut out = String::new();
+                        let mut capitalize = true;
+                        for ch in base.chars() {
+                            if ch.is_alphanumeric() {
+                                if capitalize {
+                                    out.extend(ch.to_uppercase());
+                                } else {
+                                    out.extend(ch.to_lowercase());
+                                }
+                                capitalize = false;
+                            } else {
+                                out.push(ch);
+                                capitalize = true;
+                            }
+                        }
+                        out
+                    }
+                };
+                format!("{converted}{extension}")
+            }
+        }.trim().to_string();
+
+        if new_name.is_empty() || new_name == "." || new_name == ".."
+            || new_name.contains('/') || new_name.contains('\0')
+        {
+            return Err(format!("Invalid new name for {original}"));
+        }
+        let target = path.parent().unwrap_or(Path::new("/")).join(&new_name);
+        if target != *path {
+            if !targets.insert(target.clone()) {
+                return Err(format!("Several items would be renamed to {new_name}"));
+            }
+            if target.exists() && !sources.contains(&target) {
+                return Err(format!("An item named {new_name} already exists"));
+            }
+            pairs.push((path.clone(), target.clone()));
+        }
+        lines.push(format!("{original}  →  {new_name}"));
+    }
+    if pairs.is_empty() {
+        return Err("The preview contains no changes".into());
+    }
+    Ok((pairs, lines.join("\n")))
+}
+
+fn show_batch_rename_dialog(
+    parent: &gtk::Window,
+    items: &[(PathBuf, String, bool)],
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    let dialog = gtk::Dialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .title(format!("Batch Rename — {} items", items.len()))
+        .default_width(620)
+        .build();
+    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    content.set_margin_top(14);
+    content.set_margin_bottom(14);
+    content.set_margin_start(16);
+    content.set_margin_end(16);
+
+    let mode = gtk::DropDown::from_strings(&["Find & Replace", "Numbered Pattern", "Change Case"]);
+    let find = gtk::Entry::builder().placeholder_text("Find text or regular expression").build();
+    let replace = gtk::Entry::builder().placeholder_text("Replace with").build();
+    let pattern = gtk::Entry::builder().text("[name] ###").build();
+    let start = gtk::Entry::builder().text("1").build();
+    let case_mode = gtk::DropDown::from_strings(&["lowercase", "UPPERCASE", "Title Case"]);
+    let use_regex = gtk::CheckButton::with_label("Regular expression");
+    let match_case = gtk::CheckButton::with_label("Match case");
+    let preview = gtk::Label::new(None);
+    preview.set_xalign(0.0);
+    preview.set_selectable(true);
+    preview.set_wrap(true);
+    preview.set_valign(gtk::Align::Start);
+    let preview_scroll = gtk::ScrolledWindow::builder()
+        .min_content_height(150)
+        .max_content_height(250)
+        .vexpand(true)
+        .child(&preview)
+        .build();
+    let error_label = gtk::Label::new(None);
+    error_label.set_xalign(0.0);
+    error_label.add_css_class("error");
+    error_label.set_wrap(true);
+    let rename_button = gtk::Button::with_label("Rename");
+    rename_button.add_css_class("suggested-action");
+    rename_button.set_sensitive(false);
+
+    let find_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    find_row.append(&find);
+    find_row.append(&replace);
+    find.set_hexpand(true);
+    replace.set_hexpand(true);
+    let pattern_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    pattern.set_hexpand(true);
+    pattern_row.append(&pattern);
+    start.set_width_chars(8);
+    start.set_tooltip_text(Some("First number in the sequence"));
+    pattern_row.append(&start);
+    content.append(&mode);
+    content.append(&find_row);
+    content.append(&use_regex);
+    content.append(&match_case);
+    content.append(&pattern_row);
+    content.append(&case_mode);
+    content.append(&gtk::Label::new(Some("Preview")));
+    content.append(&preview_scroll);
+    content.append(&error_label);
+    content.append(&rename_button);
+    dialog.content_area().append(&content);
+
+    let preview_pairs = Rc::new(RefCell::new(Vec::<(PathBuf, PathBuf)>::new()));
+    let items_owned = items.to_vec();
+    let mode_ref = mode.clone();
+    let find_ref = find.clone();
+    let replace_ref = replace.clone();
+    let pattern_ref = pattern.clone();
+    let start_ref = start.clone();
+    let case_ref = case_mode.clone();
+    let regex_ref = use_regex.clone();
+    let match_case_ref = match_case.clone();
+    let preview_ref = preview.clone();
+    let error_ref = error_label.clone();
+    let rename_ref = rename_button.clone();
+    let pairs_ref = preview_pairs.clone();
+
+    let refresh_preview: Rc<dyn Fn()> = Rc::new(move || {
+        let start_number = start_ref.text().parse::<u64>().unwrap_or(1);
+        match batch_rename_preview(
+            &items_owned,
+            mode_ref.selected(),
+            &find_ref.text(),
+            &replace_ref.text(),
+            &pattern_ref.text(),
+            start_number,
+            case_ref.selected(),
+            regex_ref.is_active(),
+            match_case_ref.is_active(),
+        ) {
+            Ok((pairs, text)) => {
+                *pairs_ref.borrow_mut() = pairs;
+                preview_ref.set_text(&text);
+                error_ref.set_text("");
+                rename_ref.set_sensitive(true);
+            }
+            Err(error) => {
+                pairs_ref.borrow_mut().clear();
+                preview_ref.set_text("");
+                error_ref.set_text(&error);
+                rename_ref.set_sensitive(false);
+            }
+        }
+    });
+    for entry in [&find, &replace, &pattern, &start] {
+        let refresh = refresh_preview.clone();
+        entry.connect_changed(move |_| refresh());
+    }
+    for dropdown in [&mode, &case_mode] {
+        let refresh = refresh_preview.clone();
+        dropdown.connect_selected_notify(move |_| refresh());
+    }
+    for checkbox in [&use_regex, &match_case] {
+        let refresh = refresh_preview.clone();
+        checkbox.connect_toggled(move |_| refresh());
+    }
+    let mode_rows = [
+        find_row.clone().upcast::<gtk::Widget>(),
+        use_regex.clone().upcast::<gtk::Widget>(),
+        match_case.clone().upcast::<gtk::Widget>(),
+        pattern_row.clone().upcast::<gtk::Widget>(),
+        case_mode.clone().upcast::<gtk::Widget>(),
+    ];
+    let update_visibility = {
+        let mode = mode.clone();
+        let find_row = find_row.clone();
+        let use_regex = use_regex.clone();
+        let match_case = match_case.clone();
+        let pattern_row = pattern_row.clone();
+        let case_mode = case_mode.clone();
+        move || {
+            let selected = mode.selected();
+            find_row.set_visible(selected == 0);
+            use_regex.set_visible(selected == 0);
+            match_case.set_visible(selected == 0);
+            pattern_row.set_visible(selected == 1);
+            case_mode.set_visible(selected == 2);
+        }
+    };
+    update_visibility();
+    {
+        let update = update_visibility.clone();
+        mode.connect_selected_notify(move |_| update());
+    }
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    let dialog_ref = dialog.clone();
+    rename_button.connect_clicked(move |_| {
+        let pairs = preview_pairs.borrow().clone();
+        if pairs.is_empty() {
+            return;
+        }
+        rename_button.set_sensitive(false);
+        error_label.set_text("Renaming…");
+        let (sender, receiver) = std::sync::mpsc::channel::<Result<(), String>>();
+        std::thread::spawn(move || {
+            let _ = sender.send(loaf_core::fsops::batch_rename_pairs(&pairs));
+        });
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        let dialog = dialog_ref.clone();
+        let error_label = error_label.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(45), move || {
+            match receiver.try_recv() {
+                Ok(Ok(())) => {
+                    let current = nav.borrow().current.clone();
+                    dialog.close();
+                    status.set_text("Items renamed");
+                    populate_files(&list, &current, &nav, &location, &status);
+                    gtk::glib::ControlFlow::Break
+                }
+                Ok(Err(error)) => {
+                    error_label.set_text(&error);
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    error_label.set_text("Batch rename stopped unexpectedly");
+                    gtk::glib::ControlFlow::Break
+                }
+            }
+        });
+    });
+    dialog.connect_response(|dialog, _| dialog.close());
+    refresh_preview();
+    dialog.present();
 }
 
 fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
