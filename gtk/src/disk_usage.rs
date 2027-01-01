@@ -360,7 +360,8 @@ mod tests {
         assert_eq!(child.breadcrumbs[0].node_id, 0);
         assert_eq!(child.breadcrumbs[1].node_id, nested_id);
         assert_eq!(child.files, 2);
-        assert!(child.rings.iter().any(|ring| ring.depth == 1 && ring.name == "Deep"));
+        assert!(child.rings.iter().any(|ring| ring.depth == 0 && ring.name == "Deep"));
+        assert!(child.rings.iter().any(|ring| ring.depth == 1 && ring.name == "deep.bin"));
     }
 
     #[test]
