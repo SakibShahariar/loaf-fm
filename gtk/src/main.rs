@@ -6602,6 +6602,18 @@ fn show_properties_dialog(
     storage_note.set_wrap(true);
     storage_note.add_css_class("dim-label");
     storage_page.append(&storage_note);
+    #[cfg(unix)]
+    if let Some(meta) = target_metadata.as_ref().filter(|meta| meta.is_file()) {
+        use std::os::unix::fs::MetadataExt;
+        let file_usage = gtk::Label::new(Some(&format!(
+            "File storage: {} logical · {} allocated on disk",
+            format_size(meta.len()),
+            format_size(meta.blocks().saturating_mul(512))
+        )));
+        file_usage.set_xalign(0.0);
+        file_usage.set_wrap(true);
+        storage_page.append(&file_usage);
+    }
     let filesystem_button = gtk::Button::with_label("Check Filesystem Capacity");
     let filesystem_result = gtk::Label::new(None);
     filesystem_result.set_xalign(0.0);
