@@ -1849,6 +1849,16 @@ fn build_ui(app: &adw::Application) {
                 }
                 return gtk::glib::Propagation::Stop;
             }
+            if key == gtk::gdk::Key::Delete
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && !editing_text
+            {
+                let selected: Vec<PathBuf> = nav.borrow().view.selected_paths().iter().cloned().collect();
+                if let Some(parent) = parent_window.upgrade() {
+                    show_permanent_delete_dialog(&parent, selected, &nav, &list, &entry, &status_label);
+                }
+                return gtk::glib::Propagation::Stop;
+            }
             if key == gtk::gdk::Key::Delete && !editing_text {
                 let target = { nav.borrow().view.selected_paths().iter().next().cloned() };
                 if let Some(target) = target {
@@ -2619,6 +2629,17 @@ fn build_ui(app: &adw::Application) {
                     if let (Some(parent), Some(path)) = (parent_window.upgrade(), selected.iter().next()) {
                         show_rename_dialog(&parent, path, &nav, &list, &location_entry, &status_label);
                     }
+                }
+                gtk::glib::Propagation::Stop
+            } else if key == gtk::gdk::Key::Delete
+                && modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                && !parent_window.upgrade()
+                    .and_then(|parent| gtk::prelude::GtkWindowExt::focus(&parent))
+                    .is_some_and(|focus| focus.is::<gtk::Entry>() || focus.is::<gtk::SearchEntry>())
+            {
+                let selected: Vec<PathBuf> = nav.borrow().view.selected_paths().iter().cloned().collect();
+                if let Some(parent) = parent_window.upgrade() {
+                    show_permanent_delete_dialog(&parent, selected, &nav, &list, &location_entry, &status_label);
                 }
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::Delete
@@ -3775,6 +3796,110 @@ fn populate_trash(
     render_files(list, entries.clone(), nav, location, status);
     location.set_text("Trash");
     status.set_text(&format!("{} item(s) in Trash", entries.len()));
+}
+
+fn show_permanent_delete_dialog(
+    parent: &gtk::Window,
+    paths: Vec<PathBuf>,
+    nav: &Rc<RefCell<Navigation>>,
+    list: &gtk::ListBox,
+    location: &gtk::Entry,
+    status: &gtk::Label,
+) {
+    if paths.is_empty() {
+        return;
+    }
+    let (in_trash, archive_view) = {
+        let state = nav.borrow();
+        (state.trash_mode, state.current.to_string_lossy().starts_with("archive://"))
+    };
+    if archive_view {
+        status.set_text("Permanent deletion inside archives is not available yet");
+        return;
+    }
+    let title = if paths.len() == 1 {
+        let name = paths[0].file_name().map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| paths[0].to_string_lossy().to_string());
+        format!("Permanently delete “{name}”?")
+    } else {
+        format!("Permanently delete {} items?", paths.len())
+    };
+    let dialog = gtk::Dialog::with_buttons(
+        Some(&title),
+        Some(parent),
+        gtk::DialogFlags::MODAL,
+        &[("Cancel", gtk::ResponseType::Cancel), ("Delete", gtk::ResponseType::Accept)],
+    );
+    dialog.set_default_response(gtk::ResponseType::Cancel);
+    let message = gtk::Label::new(Some("Deleted items cannot be restored."));
+    message.set_wrap(true);
+    message.set_margin_top(12);
+    message.set_margin_bottom(12);
+    message.set_margin_start(16);
+    message.set_margin_end(16);
+    dialog.content_area().append(&message);
+    let nav = nav.clone();
+    let list = list.clone();
+    let location = location.clone();
+    let status = status.clone();
+    dialog.connect_response(move |dialog, response| {
+        dialog.close();
+        if response != gtk::ResponseType::Accept {
+            return;
+        }
+        status.set_text("Deleting permanently…");
+        let paths = paths.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut deleted = 0usize;
+            let mut failures = Vec::new();
+            for path in paths {
+                let result = if in_trash {
+                    match loaf_core::trash::lookup(&path) {
+                        Some(item) => loaf_core::trash::erase(&item),
+                        None => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Trash entry no longer exists")),
+                    }
+                } else {
+                    loaf_core::fsops::remove_tree(&path)
+                };
+                match result {
+                    Ok(()) => deleted += 1,
+                    Err(error) => failures.push(format!("{}: {error}", path.display())),
+                }
+            }
+            let _ = sender.send((deleted, failures));
+        });
+        let nav = nav.clone();
+        let list = list.clone();
+        let location = location.clone();
+        let status = status.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+            match receiver.try_recv() {
+                Ok((deleted, failures)) => {
+                    nav.borrow_mut().view.clear_selection();
+                    if nav.borrow().trash_mode {
+                        populate_trash(&list, &nav, &location, &status);
+                    } else {
+                        let current = nav.borrow().current.clone();
+                        populate_files(&list, &current, &nav, &location, &status);
+                    }
+                    if failures.is_empty() {
+                        status.set_text(&format!("Permanently deleted {deleted} item(s)"));
+                    } else {
+                        status.set_text(&format!("Deleted {deleted} item(s); {} failed: {}",
+                            failures.len(), failures.join("; ")));
+                    }
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    status.set_text("Permanent deletion stopped unexpectedly");
+                    gtk::glib::ControlFlow::Break
+                }
+            }
+        });
+    });
+    dialog.present();
 }
 
 fn run_trash_item_action(
