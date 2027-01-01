@@ -2991,12 +2991,16 @@ fn show_create_folder_dialog(
                             gtk::glib::ControlFlow::Break
                         }
                         Ok(Err(error)) => {
-                            status.set_text(&format!("Could not create folder: {error}"));
+                            if nav.borrow().current == directory {
+                                status.set_text(&format!("Could not create folder: {error}"));
+                            }
                             gtk::glib::ControlFlow::Break
                         }
                         Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                            status.set_text("Folder creation stopped unexpectedly");
+                            if nav.borrow().current == directory {
+                                status.set_text("Folder creation stopped unexpectedly");
+                            }
                             gtk::glib::ControlFlow::Break
                         }
                     }
