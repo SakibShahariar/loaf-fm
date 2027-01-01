@@ -6252,9 +6252,12 @@ fn computer_icon_path() -> PathBuf {
 }
 
 fn load_computer_icon() -> Option<String> {
-    std::fs::read(computer_icon_path()).ok()
-        .and_then(|bytes| serde_json::from_slice::<String>(&bytes).ok())
-        .filter(|name| !name.is_empty())
+    let bytes = std::fs::read(computer_icon_path()).ok()?;
+    if let Ok(name) = serde_json::from_slice::<String>(&bytes) {
+        return (!name.is_empty()).then_some(name);
+    }
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    (value["kind"].as_str() == Some("glyph")).then(|| value.to_string())
 }
 
 fn set_computer_icon(name: &str) -> Result<(), String> {
@@ -6269,6 +6272,20 @@ fn set_computer_icon(name: &str) -> Result<(), String> {
     let path = computer_icon_path();
     if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
     let bytes = serde_json::to_vec(name).map_err(|e| e.to_string())?;
+    loaf_core::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())
+}
+
+fn set_computer_phosphor_icon(name: &str, weight: &str, color: &str) -> Result<(), String> {
+    if phosphor::codepoint(name).is_none() || phosphor::font_family(weight).is_none() {
+        return Err("Choose a valid Phosphor glyph and weight.".into());
+    }
+    if !color.is_empty() && !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err("Use a six-digit hexadecimal color such as #5e5ce6.".into());
+    }
+    let spec = serde_json::json!({"kind":"glyph","name":name,"color":color,"weight":weight});
+    let path = computer_icon_path();
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    let bytes = serde_json::to_vec(&spec).map_err(|e| e.to_string())?;
     loaf_core::util::write_atomic(&path, &bytes).map_err(|e| e.to_string())
 }
 
@@ -7313,10 +7330,75 @@ fn show_properties_dialog(
     if path == Path::new("/") {
         let computer_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let choose_computer_icon = gtk::Button::with_label("Choose Computer Icon…");
+        let choose_computer_glyph = gtk::Button::with_label("Choose Phosphor Glyph…");
         let reset_computer_icon = gtk::Button::with_label("Reset Computer Icon");
         reset_computer_icon.set_visible(load_computer_icon().is_some());
         computer_actions.append(&choose_computer_icon);
+        computer_actions.append(&choose_computer_glyph);
         computer_actions.append(&reset_computer_icon);
+        {
+            let parent = parent.clone(); let nav = nav.clone(); let list = list.clone();
+            let location = location.clone(); let status = status.clone(); let reset = reset_computer_icon.clone();
+            choose_computer_glyph.connect_clicked(move |_| {
+                let chooser = gtk::Dialog::builder().title("Choose Phosphor Computer Icon")
+                    .transient_for(&parent).modal(true).default_width(460).default_height(600).build();
+                chooser.add_button("Close", gtk::ResponseType::Close);
+                let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                panel.set_margin_top(12); panel.set_margin_bottom(12); panel.set_margin_start(12); panel.set_margin_end(12);
+                let search = gtk::SearchEntry::new(); search.set_placeholder_text(Some("Search Phosphor glyphs"));
+                let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                let weight = gtk::DropDown::from_strings(&["Regular", "Bold", "Fill", "Duotone", "Light", "Thin"]);
+                weight.set_hexpand(true);
+                let color = gtk::Entry::builder().text("#5e5ce6").placeholder_text("#RRGGBB").width_chars(9).build();
+                controls.append(&weight); controls.append(&color);
+                let rows = gtk::ListBox::new(); rows.set_selection_mode(gtk::SelectionMode::None);
+                let mut names: Vec<String> = phosphor::glyphs().keys().cloned().collect(); names.sort();
+                for name in names {
+                    let Some(glyph) = phosphor::codepoint(&name) else { continue };
+                    let row = gtk::ListBoxRow::new(); row.set_widget_name(&name);
+                    let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                    line.set_margin_top(4); line.set_margin_bottom(4); line.set_margin_start(8); line.set_margin_end(8);
+                    let sample = gtk::Label::new(None);
+                    sample.set_markup(&format!("<span font_family=\\\"Phosphor\\\" size=\\\"{}\\\">{glyph}</span>", 20 * gtk::pango::SCALE));
+                    sample.set_width_request(36);
+                    let label = gtk::Label::new(Some(&name)); label.set_xalign(0.0); label.set_hexpand(true);
+                    line.append(&sample); line.append(&label); row.set_child(Some(&line)); rows.append(&row);
+                }
+                let filtered = rows.clone();
+                search.connect_search_changed(move |entry| {
+                    let query = entry.text().to_ascii_lowercase();
+                    let mut child = filtered.first_child();
+                    while let Some(widget) = child {
+                        child = widget.next_sibling();
+                        if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                            row.set_visible(query.is_empty() || row.widget_name().to_ascii_lowercase().contains(&query));
+                        }
+                    }
+                });
+                panel.append(&search); panel.append(&controls);
+                panel.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+                panel.append(&gtk::ScrolledWindow::builder().vexpand(true).child(&rows).build());
+                chooser.content_area().append(&panel);
+                let nav = nav.clone(); let list = list.clone(); let location = location.clone(); let status = status.clone(); let reset = reset.clone();
+                let done = chooser.clone();
+                rows.connect_row_activated(move |_, row| {
+                    let selected_weight = match weight.selected() { 1 => "bold", 2 => "fill", 3 => "duotone", 4 => "light", 5 => "thin", _ => "regular" };
+                    let selected_color = color.text().to_string();
+                    match set_computer_phosphor_icon(&row.widget_name(), selected_weight, &selected_color) {
+                        Ok(()) => {
+                            reset.set_visible(true);
+                            let current = nav.borrow().current.clone();
+                            populate_files(&list, &current, &nav, &location, &status);
+                            status.set_text("Computer Phosphor icon updated");
+                            done.close();
+                        }
+                        Err(error) => status.set_text(&format!("Could not set computer glyph: {error}")),
+                    }
+                });
+                chooser.connect_response(|dialog, _| dialog.close());
+                chooser.present();
+            });
+        }
         overview_page.append(&computer_actions);
         {
             let parent = parent.clone();
@@ -10534,7 +10616,11 @@ fn append_sidebar_place(
     item.set_margin_bottom(7);
     item.set_margin_start(10);
     item.set_margin_end(10);
-    item.append(&gtk::Image::from_icon_name(icon));
+    if let Some(glyph) = phosphor_icon_label(icon, 20) {
+        item.append(&glyph);
+    } else {
+        item.append(&gtk::Image::from_icon_name(icon));
+    }
     let place_label = gtk::Label::new(Some(title));
     place_label.set_xalign(0.0);
     place_label.set_hexpand(true);
