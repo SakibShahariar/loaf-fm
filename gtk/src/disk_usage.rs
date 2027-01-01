@@ -244,14 +244,17 @@ impl DiskUsageTree {
         let total = node.allocated;
         let mut entries = Vec::new();
         let mut omitted_count = 0u64;
+        let mut omitted_files = 0u64;
+        let mut omitted_directories = 0u64;
         let mut omitted_alloc = 0u64;
         let mut omitted_logical = 0u64;
         for &child_id in &node.children {
             let child = &self.nodes[child_id];
-            if !child.is_dir && entries.iter().filter(|e: &&Entry| !e.is_dir).count() >= MAX_ENTRIES {
+            if entries.len() >= MAX_ENTRIES {
                 omitted_count += 1;
                 omitted_alloc = omitted_alloc.saturating_add(child.allocated);
                 omitted_logical = omitted_logical.saturating_add(child.logical);
+                if child.is_dir { omitted_directories += 1; } else { omitted_files += 1; }
                 continue;
             }
             entries.push(Entry {
@@ -270,13 +273,13 @@ impl DiskUsageTree {
         if omitted_count > 0 {
             entries.push(Entry {
                 node_id: None,
-                name: format!("{omitted_count} more files (summary)"),
+                name: format!("{omitted_count} more items (summary)"),
                 is_dir: false,
                 allocated: omitted_alloc,
                 logical: omitted_logical,
                 percent: if total > 0 { omitted_alloc as f64 * 100.0 / total as f64 } else { 0.0 },
-                files: omitted_count,
-                directories: 0,
+                files: omitted_files,
+                directories: omitted_directories,
                 has_error: false,
                 omitted: true,
             });
@@ -401,6 +404,23 @@ mod tests {
         assert_eq!(child.files, 2);
         assert!(child.rings.iter().any(|ring| ring.depth == 0 && ring.name == "Deep"));
         assert!(child.rings.iter().any(|ring| ring.depth == 1 && ring.name == "deep.bin"));
+    }
+
+    #[test]
+    fn focus_caps_visible_rows_and_preserves_omitted_totals() {
+        let tmp = Temp::new();
+        for index in 0..(MAX_ENTRIES + 5) {
+            fs::write(tmp.0.join(format!("file-{index:04}")), vec![index as u8; 1024]).unwrap();
+        }
+        let tree = DiskUsageTree::scan(&tmp.0).unwrap();
+        let focus = tree.focus(0);
+        assert_eq!(focus.entries.len(), MAX_ENTRIES + 1);
+        let summary = focus.entries.last().unwrap();
+        assert!(summary.omitted);
+        assert_eq!(summary.files, 5);
+        assert_eq!(summary.directories, 0);
+        assert!(summary.name.contains("5 more items"));
+        assert_eq!(focus.files, (MAX_ENTRIES + 5) as u64);
     }
 
     #[test]
