@@ -10,6 +10,9 @@ on:
       - "src/fsops.rs"
       - "src/message.rs"
       - "src/trash.rs"
+      - "src/util.rs"
+      - "src/xdg.rs"
+      - "src/search.rs"
       - ".github/workflows/gtk4.yml"
   pull_request:
     paths:
@@ -38,3 +41,5 @@ jobs:
         run: cargo test --manifest-path tests/fsops-harness/Cargo.toml
       - name: Build GTK frontend
         run: cargo build --manifest-path gtk/Cargo.toml
+      - name: Test GTK frontend helpers
+        run: cargo test --manifest-path gtk/Cargo.toml
