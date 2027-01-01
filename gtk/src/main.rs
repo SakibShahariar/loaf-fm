@@ -4223,6 +4223,19 @@ fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f6
         let slide_width = width.clamp(320.0, 2400.0) as i32;
         let slide_height = height.clamp(180.0, 1600.0) as i32;
         canvas.set_size_request(slide_width, slide_height);
+        let background = safe_office_color(&slide["back"]);
+        let background2 = safe_office_color(&slide["back2"]);
+        if background.is_some() || background2.is_some() {
+            let css = gtk::CssProvider::new();
+            let first = background.unwrap_or("#ffffff");
+            let style = if let Some(second) = background2 {
+                format!("fixed {{ background: linear-gradient(90deg, {first}, {second}); }}")
+            } else {
+                format!("fixed {{ background-color: {first}; }}")
+            };
+            css.load_from_data(&style);
+            canvas.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
         if let Some(items) = slide["items"].as_array() {
             for item in items {
                 let x = item["x"].as_f64().unwrap_or(0.0).clamp(0.0, slide_width as f64) as f32;
@@ -4237,7 +4250,26 @@ fn append_office_slides(body: &gtk::Box, slides: &[serde_json::Value], width: f6
                 } else {
                     let label = office_page_label(item["html"].as_str().unwrap_or(""));
                     label.set_size_request(w, h);
-                    label.upcast()
+                    let frame = gtk::Frame::new(None);
+                    frame.set_child(Some(&label));
+                    let fill = safe_office_color(&item["fill"]);
+                    let line = safe_office_color(&item["line"]);
+                    if fill.is_some() || line.is_some() {
+                        let css = gtk::CssProvider::new();
+                        let mut rules = String::new();
+                        if let Some(fill) = fill {
+                            rules.push_str(&format!("background-color: {fill};"));
+                        }
+                        if let Some(line) = line {
+                            rules.push_str(&format!("border: 1px solid {line};"));
+                        }
+                        if item["shape"].as_str() == Some("ellipse") {
+                            rules.push_str("border-radius: 9999px;");
+                        }
+                        css.load_from_data(&format!("frame {{ {rules} }}"));
+                        frame.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+                    }
+                    frame.upcast()
                 };
                 widget.set_size_request(w, h);
                 canvas.put(&widget, x as f64, y as f64);
