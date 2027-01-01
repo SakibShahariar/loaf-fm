@@ -11477,6 +11477,19 @@ mod tests {
         assert_eq!(markdown_pango_markup("line<br>next"), "line\nnext");
     }
 
+    #[test]
+    fn quick_look_highlighting_recognizes_language_tokens_and_unicode_offsets() {
+        let source = "let café = \"hello\"; // note\n42";
+        let spans = code_highlight_spans(source, "rust");
+        assert!(spans.contains(&(0, 3, "keyword")));
+        assert!(spans.iter().any(|(start, end, kind)| *kind == "string" && &source.chars().collect::<Vec<_>>()[*start..*end] == ['"', 'h', 'e', 'l', 'l', 'o', '"']));
+        assert!(spans.iter().any(|(_, _, kind)| *kind == "comment"));
+        assert!(spans.iter().any(|(_, _, kind)| *kind == "number"));
+        let python = code_highlight_spans("value = 1 # comment", "python");
+        assert!(python.iter().any(|(_, _, kind)| *kind == "comment"));
+    }
+
+
 
 
     #[test]
