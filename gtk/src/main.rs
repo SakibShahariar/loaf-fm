@@ -240,6 +240,8 @@ fn build_ui(app: &adw::Application) {
     let (search_options_button, search_kind, search_min_size, search_max_size, search_after, search_before, search_case, search_regex) =
         build_search_options();
     toolbar.append(&search_options_button);
+    let save_search_button = gtk::Button::with_label("Save Search");
+    toolbar.append(&save_search_button);
     toolbar.append(&show_hidden);
     toolbar.append(&show_backups);
     toolbar.append(&sort_by);
@@ -469,6 +471,38 @@ fn build_ui(app: &adw::Application) {
 
     let status = gtk::Label::new(None);
     {
+        let query = search.clone();
+        let hidden = show_hidden.clone();
+        let contents = search_contents.clone();
+        let kind = search_kind.clone();
+        let min_size = search_min_size.clone();
+        let max_size = search_max_size.clone();
+        let after_date = search_after.clone();
+        let before_date = search_before.clone();
+        let case_sensitive = search_case.clone();
+        let regex = search_regex.clone();
+        let parent = window.downgrade();
+        let status_label = status.clone();
+        save_search_button.connect_clicked(move |_| {
+            let saved = SavedSearch {
+                name: String::new(),
+                query: query.text().to_string(),
+                show_hidden: hidden.is_active(),
+                contents: contents.is_active(),
+                kind: kind.selected(),
+                min_size: min_size.text().to_string(),
+                max_size: max_size.text().to_string(),
+                after_date: after_date.text().to_string(),
+                before_date: before_date.text().to_string(),
+                case_sensitive: case_sensitive.is_active(),
+                regex: regex.is_active(),
+            };
+            if let Some(parent) = parent.upgrade() {
+                show_save_search_dialog(parent.upcast_ref(), saved, &status_label);
+            }
+        });
+    }
+    {
         let nav = navigation.clone();
         let list = file_list.clone();
         let location_entry = location.clone();
@@ -675,6 +709,38 @@ fn build_ui(app: &adw::Application) {
         let list = file_list.clone();
         let entry = location.clone();
         let status_label = status.clone();
+        let query_entry = search.clone();
+        let hidden = show_hidden.clone();
+        let contents = search_contents.clone();
+        let kind = search_kind.clone();
+        let min_size = search_min_size.clone();
+        let max_size = search_max_size.clone();
+        let after_date = search_after.clone();
+        let before_date = search_before.clone();
+        let case_sensitive = search_case.clone();
+        let regex = search_regex.clone();
+        let apply: Rc<dyn Fn(SavedSearch)> = Rc::new(move |saved| {
+            query_entry.set_text(&saved.query);
+            hidden.set_active(saved.show_hidden);
+            contents.set_active(saved.contents);
+            kind.set_selected(saved.kind);
+            min_size.set_text(&saved.min_size);
+            max_size.set_text(&saved.max_size);
+            after_date.set_text(&saved.after_date);
+            before_date.set_text(&saved.before_date);
+            case_sensitive.set_active(saved.case_sensitive);
+            regex.set_active(saved.regex);
+            let criteria = search_criteria(&kind, &min_size, &max_size, &after_date, &before_date, &case_sensitive, &regex);
+            start_recursive_search(&saved.query, saved.show_hidden, saved.contents, criteria, None, &nav, &list, &entry, &status_label);
+        });
+        let saved_searches_button = build_saved_search_menu(apply);
+        toolbar.append(&saved_searches_button);
+    }
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let entry = location.clone();
+        let status_label = status.clone();
         let parent = window.downgrade();
         new_folder_button.connect_clicked(move |_| {
             if let Some(parent) = parent.upgrade() {
@@ -820,6 +886,8 @@ fn build_ui(app: &adw::Application) {
     let (secondary_search_options_button, secondary_search_kind, secondary_search_min_size, secondary_search_max_size, secondary_search_after, secondary_search_before, secondary_search_case, secondary_search_regex) =
         build_search_options();
     secondary_toolbar.append(&secondary_search_options_button);
+    let secondary_save_search_button = gtk::Button::with_label("Save Search");
+    secondary_toolbar.append(&secondary_save_search_button);
     let secondary_copy_other = gtk::Button::with_label("Copy to Left");
     secondary_copy_other.set_tooltip_text(Some("Copy selected second-pane items to the primary pane"));
     let secondary_move_other = gtk::Button::with_label("Move to Left");
@@ -994,6 +1062,70 @@ fn build_ui(app: &adw::Application) {
                 );
             }
         });
+    }
+    {
+        let query = secondary_search.clone();
+        let hidden = secondary_hidden.clone();
+        let contents = secondary_search_contents.clone();
+        let kind = secondary_search_kind.clone();
+        let min_size = secondary_search_min_size.clone();
+        let max_size = secondary_search_max_size.clone();
+        let after_date = secondary_search_after.clone();
+        let before_date = secondary_search_before.clone();
+        let case_sensitive = secondary_search_case.clone();
+        let regex = secondary_search_regex.clone();
+        let parent = window.downgrade();
+        let status_label = secondary_status.clone();
+        secondary_save_search_button.connect_clicked(move |_| {
+            let saved = SavedSearch {
+                name: String::new(),
+                query: query.text().to_string(),
+                show_hidden: hidden.is_active(),
+                contents: contents.is_active(),
+                kind: kind.selected(),
+                min_size: min_size.text().to_string(),
+                max_size: max_size.text().to_string(),
+                after_date: after_date.text().to_string(),
+                before_date: before_date.text().to_string(),
+                case_sensitive: case_sensitive.is_active(),
+                regex: regex.is_active(),
+            };
+            if let Some(parent) = parent.upgrade() {
+                show_save_search_dialog(parent.upcast_ref(), saved, &status_label);
+            }
+        });
+    }
+    {
+        let nav = secondary_nav.clone();
+        let list = secondary_list.clone();
+        let entry = secondary_location.clone();
+        let status_label = secondary_status.clone();
+        let query_entry = secondary_search.clone();
+        let hidden = secondary_hidden.clone();
+        let contents = secondary_search_contents.clone();
+        let kind = secondary_search_kind.clone();
+        let min_size = secondary_search_min_size.clone();
+        let max_size = secondary_search_max_size.clone();
+        let after_date = secondary_search_after.clone();
+        let before_date = secondary_search_before.clone();
+        let case_sensitive = secondary_search_case.clone();
+        let regex = secondary_search_regex.clone();
+        let apply: Rc<dyn Fn(SavedSearch)> = Rc::new(move |saved| {
+            query_entry.set_text(&saved.query);
+            hidden.set_active(saved.show_hidden);
+            contents.set_active(saved.contents);
+            kind.set_selected(saved.kind);
+            min_size.set_text(&saved.min_size);
+            max_size.set_text(&saved.max_size);
+            after_date.set_text(&saved.after_date);
+            before_date.set_text(&saved.before_date);
+            case_sensitive.set_active(saved.case_sensitive);
+            regex.set_active(saved.regex);
+            let criteria = search_criteria(&kind, &min_size, &max_size, &after_date, &before_date, &case_sensitive, &regex);
+            start_recursive_search(&saved.query, saved.show_hidden, saved.contents, criteria, None, &nav, &list, &entry, &status_label);
+        });
+        let saved_searches_button = build_saved_search_menu(apply);
+        secondary_toolbar.append(&saved_searches_button);
     }
     secondary_status.set_xalign(0.0);
     secondary_status.add_css_class("dim-label");
