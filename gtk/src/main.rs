@@ -3083,6 +3083,7 @@ fn render_archive_preview_directory(
     current: Rc<RefCell<String>>,
     breadcrumb: &gtk::Label,
     status: &gtk::Label,
+    up: &gtk::Button,
     archive: PathBuf,
     parent: gtk::Window,
 ) {
@@ -3091,6 +3092,7 @@ fn render_archive_preview_directory(
     }
     let directory = current.borrow().clone();
     breadcrumb.set_text(if directory.is_empty() { "Archive root" } else { &directory });
+    up.set_sensitive(!directory.is_empty());
     let prefix = if directory.is_empty() { String::new() } else { format!("{directory}/") };
     let mut visible = Vec::new();
     for entry in entries.iter() {
@@ -3130,7 +3132,7 @@ fn render_archive_preview_directory(
             let parent = parent.clone();
             button.connect_clicked(move |_| {
                 *current.borrow_mut() = entry.path.clone();
-                render_archive_preview_directory(&list, entries.clone(), current.clone(), &breadcrumb, &status, archive.clone(), parent.clone());
+                render_archive_preview_directory(&list, entries.clone(), current.clone(), &breadcrumb, &status, &up, archive.clone(), parent.clone());
             });
         } else {
             let archive = archive.clone();
@@ -3189,6 +3191,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
                     current.clone(),
                     &breadcrumb_for_result,
                     &status_for_result,
+                    &up_for_result,
                     archive.clone(),
                     parent.clone(),
                 );
@@ -3209,20 +3212,10 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
                         current_for_up.clone(),
                         &breadcrumb,
                         &status,
+                        &up_for_result,
                         archive.clone(),
                         parent.clone(),
                     );
-                });
-                let up = up_for_result.clone();
-                let current = current.clone();
-                let status = status_for_result.clone();
-                gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
-                    up.set_sensitive(!current.borrow().is_empty());
-                    if status.text().as_str().starts_with("Could not read") {
-                        gtk::glib::ControlFlow::Break
-                    } else {
-                        gtk::glib::ControlFlow::Continue
-                    }
                 });
                 gtk::glib::ControlFlow::Break
             }
