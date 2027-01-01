@@ -5865,6 +5865,136 @@ fn calculate_directory_allocated_size(root: &Path) -> u64 {
     calculate_directory_size(root).0
 }
 
+
+fn metadata_category(key: &str) -> Option<(&'static str, &'static str)> {
+    let key = key.rsplit(':').next().unwrap_or(key).to_ascii_lowercase();
+    let row = match key.as_str() {
+        "imagewidth" | "imageheight" | "exifimagewidth" | "exifimageheight" => ("Camera & Photo", "Dimensions"),
+        "datetimeoriginal" | "createdate" | "mediacreatedate" => ("Camera & Photo", "Date Taken"),
+        "make" => ("Camera & Photo", "Camera Make"),
+        "model" | "uniquecameramodel" => ("Camera & Photo", "Camera Model"),
+        "serialnumber" | "internalserialnumber" | "cameraid" | "bodyserialnumber" => ("Camera & Photo", "Camera ID"),
+        "iso" | "isospeedratings" => ("Camera & Photo", "ISO Speed"),
+        "fnumber" | "aperture" | "aperturevalue" => ("Camera & Photo", "F-Stop"),
+        "exposuretime" | "shutterspeed" | "shutterspeedvalue" => ("Camera & Photo", "Exposure Time"),
+        "focallength" => ("Camera & Photo", "Focal Length"),
+        "lensmodel" | "lensid" | "lens" => ("Camera & Photo", "Lens Model"),
+        "flash" => ("Camera & Photo", "Flash Mode"),
+        "gpsposition" | "gpslatitude" | "gpslongitude" => ("Camera & Photo", "GPS Coordinates"),
+        "colorspace" => ("Camera & Photo", "Color Space"),
+        "orientation" => ("Camera & Photo", "Orientation"),
+        "duration" | "mediaduration" => ("Audio & Video", "Duration"),
+        "bitrate" | "avgbitrate" | "audiobitrate" | "videobitrate" => ("Audio & Video", "Bitrate"),
+        "r_frame_rate" | "avg_frame_rate" | "videoframerate" => ("Audio & Video", "Frame Rate"),
+        "codec_name" | "videocodec" | "compressorid" | "compressorname" | "audio_codec" => ("Audio & Video", "Codec"),
+        "title" => ("Audio & Video", "Title"),
+        "artist" | "albumartist" | "composer" => ("Audio & Video", "Artist"),
+        "album" => ("Audio & Video", "Album"),
+        "genre" => ("Audio & Video", "Genre"),
+        "track" | "tracknumber" => ("Audio & Video", "Track"),
+        "date" | "year" | "contentcreatedate" => ("Audio & Video", "Year"),
+        "author" | "creator" => ("Document", "Author"),
+        "pagecount" | "pages" => ("Document", "Pages"),
+        "creatortool" | "software" | "producer" | "application" => ("Document", "Program Name"),
+        _ => return None,
+    };
+    Some(row)
+}
+
+fn metadata_value(value: &serde_json::Value) -> Option<String> {
+    let value = match value {
+        serde_json::Value::String(value) => value.trim().to_string(),
+        serde_json::Value::Number(value) => value.to_string(),
+        serde_json::Value::Bool(value) => value.to_string(),
+        _ => String::new(),
+    };
+    (!value.is_empty() && value != "0/0" && value.to_ascii_lowercase() != "unknown").then_some(value)
+}
+
+fn collect_media_metadata_from_json(
+    exif_json: &str,
+    ffprobe_json: &str,
+) -> Vec<(String, Vec<(String, String)>)> {
+    let mut grouped: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |key: &str, value: &serde_json::Value| {
+        let Some((category, label)) = metadata_category(key) else { return };
+        let Some(value) = metadata_value(value) else { return };
+        let identity = (category.to_string(), label.to_string());
+        if !seen.insert(identity) { return; }
+        if let Some((_, rows)) = grouped.iter_mut().find(|(name, _)| name == category) {
+            rows.push((label.to_string(), value));
+        } else {
+            grouped.push((category.to_string(), vec![(label.to_string(), value)]));
+        }
+    };
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(exif_json) {
+        if let Some(object) = value.as_array().and_then(|items| items.first()).and_then(|item| item.as_object()) {
+            for (key, value) in object { add(key, value); }
+            let width = object.get("ImageWidth").or_else(|| object.get("ExifImageWidth"));
+            let height = object.get("ImageHeight").or_else(|| object.get("ExifImageHeight"));
+            if let (Some(width), Some(height)) = (width.and_then(metadata_value), height.and_then(metadata_value)) {
+                if !seen.contains(&("Camera & Photo".into(), "Dimensions".into())) {
+                    add("ImageWidth", &serde_json::Value::String(format!("{width} × {height}")));
+                }
+            }
+        }
+    }
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(ffprobe_json) {
+        if let Some(format) = value.get("format").and_then(|v| v.as_object()) {
+            if let Some(tags) = format.get("tags").and_then(|v| v.as_object()) {
+                for (key, value) in tags { add(key, value); }
+            }
+            if let Some(duration) = format.get("duration").and_then(metadata_value) {
+                add("duration", &serde_json::Value::String(format!("{duration} s")));
+            }
+            if let Some(bitrate) = format.get("bit_rate").and_then(metadata_value) {
+                add("bitrate", &serde_json::Value::String(format!("{bitrate} bit/s")));
+            }
+        }
+        if let Some(streams) = value.get("streams").and_then(|v| v.as_array()) {
+            for stream in streams {
+                let Some(object) = stream.as_object() else { continue };
+                let kind = object.get("codec_type").and_then(|v| v.as_str()).unwrap_or("");
+                if kind == "video" {
+                    if let (Some(w), Some(h)) = (object.get("width").and_then(metadata_value), object.get("height").and_then(metadata_value)) {
+                        add("ImageWidth", &serde_json::Value::String(format!("{w} × {h}")));
+                    }
+                    if let Some(codec) = object.get("codec_name") { add("codec_name", codec); }
+                    if let Some(rate) = object.get("avg_frame_rate").or_else(|| object.get("r_frame_rate")) {
+                        if let Some(rate) = metadata_value(rate) {
+                            add("avg_frame_rate", &serde_json::Value::String(rate));
+                        }
+                    }
+                } else if kind == "audio" {
+                    if let Some(codec) = object.get("codec_name") { add("audio_codec", codec); }
+                }
+            }
+        }
+    }
+    grouped
+}
+
+fn collect_media_metadata(path: &Path) -> Vec<(String, Vec<(String, String)>)> {
+    let exif = std::process::Command::new("exiftool")
+        .args(["-json", "-G1", "-s"])
+        .arg(path)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    let probe = std::process::Command::new("ffprobe")
+        .args(["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams"])
+        .arg(path)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    collect_media_metadata_from_json(&exif, &probe)
+}
+
 fn checksum_matches(expected: &str, md5: &str, sha256: &str) -> bool {
     let expected = expected.trim();
     !expected.is_empty()
