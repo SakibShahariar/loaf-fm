@@ -2996,11 +2996,12 @@ fn attach_grid_actions(
     menu.set_margin_bottom(6);
     menu.set_margin_start(6);
     menu.set_margin_end(6);
+    let properties_button = gtk::Button::with_label("Properties…");
     let rename_button = gtk::Button::with_label("Rename…");
     let copy_button = gtk::Button::with_label("Copy to…");
     let move_button = gtk::Button::with_label("Move to…");
     let trash_button = gtk::Button::with_label("Move to Trash");
-    for button in [&rename_button, &copy_button, &move_button, &trash_button] {
+    for button in [&properties_button, &rename_button, &copy_button, &move_button, &trash_button] {
         button.add_css_class("flat");
         menu.append(button);
     }
@@ -3037,6 +3038,14 @@ fn attach_grid_actions(
     let window_weak = list.root().and_downcast::<gtk::Window>().map(|window| window.downgrade());
     let location_ref = location.clone();
     let status_ref = status.clone();
+
+    let properties_target = target.clone();
+    let properties_window = window_weak.clone();
+    properties_button.connect_clicked(move |_| {
+        if let Some(window) = properties_window.as_ref().and_then(|weak| weak.upgrade()) {
+            show_properties_dialog(&window, &properties_target);
+        }
+    });
 
     let rename_target = target.clone();
     let rename_nav = nav_weak.clone();
