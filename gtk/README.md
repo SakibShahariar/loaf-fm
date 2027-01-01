@@ -35,6 +35,9 @@ classification, smart filtering, and natural sorting.
 - background directory scanning so slow folders do not block the GTK event loop; superseded scans are cancelled independently per pane when navigation changes
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
+- recursive filename and small-text-content search in either pane, including home-folder scope, relevance-ranked results, and type, size, modified-date, case-sensitive, and POSIX-regex criteria
+- localized XDG places from `user-dirs.dirs`, GTK bookmarks, Starred folders, and a Trash view with Quick Look, restore, permanent-delete, and confirmed asynchronous empty-trash actions
+- asynchronous Properties dialog with path, type, size, timestamps, Unix permissions, owner/group IDs, inode/device details, and symlink target
 - independent second-pane search, filtering only that pane while preserving the primary pane's query and selection
 - per-tab second-pane state: switching tabs restores that tab's split visibility, secondary folder, back/forward history, search, hidden/backup visibility, sort direction, and selection; adding, closing, and reordering tabs keeps these snapshots aligned with their tab IDs
 - direct copy and move actions between panes, using the opposite pane's current directory as the destination and running transfers off the UI thread; `Ctrl+Shift+C` copies and `Ctrl+Shift+M` moves from whichever pane has focus; large transfers show byte progress and the current item, support pause/resume and cancellation, warn when size measurement is incomplete, and report when an incomplete destination could not be cleaned up
@@ -50,9 +53,11 @@ classification, smart filtering, and natural sorting.
 - copy/move/trash operations run off the UI thread; copy and move reuse Loaf's existing filesystem transfer engine, including its partial-copy cleanup and cross-device move safety
 
 This remains an incremental port, not feature parity yet. The Qt application is
-the behavioral reference. The GTK grid/list surfaces now share path-based view
-state, but richer sort/group controls, persistent view preferences, drag/range
-selection polish, video/PDF previews, device workflows,
-settings, and the advanced editor still need dedicated GTK implementations.
+the behavioral and visual reference. See [PARITY.md](PARITY.md) for the full
+Qt-to-GTK feature ledger and release acceptance criteria. Current gaps include
+saved searches, full properties tabs and batch rename, operation history and
+undo/redo, archives, drag-and-drop, persistent view preferences, complete
+Quick Look media/document support, device/network/cloud integrations, all
+settings pages, and the advanced editor.
 The core crate will continue to absorb UI-independent services so both frontends
 can converge on the same tested behavior without changing the Qt frontend.
