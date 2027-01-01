@@ -6338,8 +6338,10 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
     content.set_margin_top(16);
     let metadata = std::fs::symlink_metadata(path).ok();
-    let is_file = metadata.as_ref().is_some_and(|value| value.is_file());
-    let is_dir = metadata.as_ref().is_some_and(|value| value.is_dir());
+    let target_metadata = std::fs::metadata(path).ok();
+    let is_file = target_metadata.as_ref().is_some_and(|value| value.is_file());
+    let is_dir = target_metadata.as_ref().is_some_and(|value| value.is_dir());
+    let is_real_dir = metadata.as_ref().is_some_and(|value| value.is_dir());
     content.set_margin_bottom(16);
     content.set_margin_start(18);
     content.set_margin_end(18);
@@ -6477,7 +6479,7 @@ fn show_properties_dialog(parent: &gtk::Window, path: &Path) {
     }
     let folder_size_button = gtk::Button::with_label("Calculate Folder Size");
     let checksum_button = gtk::Button::with_label("Calculate MD5 and SHA-256");
-    folder_size_button.set_visible(is_dir);
+    folder_size_button.set_visible(is_real_dir);
     checksum_button.set_visible(is_file);
     storage_page.append(&folder_size_button);
     let folder_size_result = gtk::Label::new(None);
