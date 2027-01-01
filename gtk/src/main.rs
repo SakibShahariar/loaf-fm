@@ -6426,7 +6426,7 @@ fn show_properties_dialog(
     overview_facts.set_selectable(true);
     overview_facts.set_wrap(true);
     overview_page.append(&overview_facts);
-    let overview_size_result = gtk::Label::new(Some(if is_dir { "Calculating folder size…" } else { "" }));
+    let overview_size_result = gtk::Label::new(Some(if is_real_dir { "Calculating folder size…" } else { "" }));
     overview_size_result.set_xalign(0.0);
     overview_size_result.set_wrap(true);
     overview_page.append(&overview_size_result);
