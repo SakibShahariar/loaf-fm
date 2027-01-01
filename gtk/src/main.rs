@@ -2982,8 +2982,12 @@ fn show_create_folder_dialog(
                 gtk::glib::timeout_add_local(std::time::Duration::from_millis(35), move || {
                     match receiver.try_recv() {
                         Ok(Ok(())) => {
-                            populate_files(&list, &directory, &nav, &location, &status);
-                            status.set_text(&format!("Created folder “{folder_name}”"));
+                            // Do not clear or reload a different folder if the
+                            // user navigated while the filesystem operation ran.
+                            if nav.borrow().current == directory {
+                                populate_files(&list, &directory, &nav, &location, &status);
+                                status.set_text(&format!("Created folder “{folder_name}”"));
+                            }
                             gtk::glib::ControlFlow::Break
                         }
                         Ok(Err(error)) => {
