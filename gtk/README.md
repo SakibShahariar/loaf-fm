@@ -35,7 +35,7 @@ classification, smart filtering, and natural sorting.
 - background directory scanning so slow folders do not block the GTK event loop; superseded scans are cancelled independently per pane when navigation changes
 - directory-first natural sorting and existing Loaf file classification/icons/sizes
 - in-folder smart search plus Show Hidden and Show Backups toggles, applied consistently to both presentations
-- recursive filename and small-text-content search in either pane, including home-folder scope, relevance-ranked results, and type, size, modified-date, case-sensitive, and POSIX-regex criteria
+- recursive filename and small-text-content search in either pane, including home-folder scope, persistent saved searches, relevance-ranked results, and type, size, modified-date, case-sensitive, and POSIX-regex criteria
 - localized XDG places from `user-dirs.dirs`, GTK bookmarks, Starred folders, and a Trash view with Quick Look, restore, permanent-delete, and confirmed asynchronous empty-trash actions
 - asynchronous Properties dialog with path, type, size, timestamps, Unix permissions, owner/group IDs, inode/device details, and symlink target
 - independent second-pane search, filtering only that pane while preserving the primary pane's query and selection
