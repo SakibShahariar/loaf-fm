@@ -1855,7 +1855,7 @@ fn build_ui(app: &adw::Application) {
             {
                 let selected: Vec<PathBuf> = nav.borrow().view.selected_paths().iter().cloned().collect();
                 if let Some(parent) = parent_window.upgrade() {
-                    show_permanent_delete_dialog(&parent, selected, &nav, &list, &entry, &status_label);
+                    show_permanent_delete_dialog(parent.upcast_ref(), selected, &nav, &list, &entry, &status_label);
                 }
                 return gtk::glib::Propagation::Stop;
             }
@@ -2639,7 +2639,7 @@ fn build_ui(app: &adw::Application) {
             {
                 let selected: Vec<PathBuf> = nav.borrow().view.selected_paths().iter().cloned().collect();
                 if let Some(parent) = parent_window.upgrade() {
-                    show_permanent_delete_dialog(&parent, selected, &nav, &list, &location_entry, &status_label);
+                    show_permanent_delete_dialog(parent.upcast_ref(), selected, &nav, &list, &location_entry, &status_label);
                 }
                 gtk::glib::Propagation::Stop
             } else if key == gtk::gdk::Key::Delete
