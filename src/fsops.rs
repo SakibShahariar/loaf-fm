@@ -413,11 +413,24 @@ pub fn copy_tree(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> {
             Message::key(MessageKey::FsopsErrorCopyIntoSelf).to_string(),
         ));
     }
-    match copy_tree_inner(src, dst, mon) {
+    match fs::symlink_metadata(dst) {
+        Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("destination already exists: {}", dst.display()))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    #[cfg(test)]
+    if hooks::fail("copy-destination-race") {
+        fs::write(dst, b"squatter")?;
+    }
+
+    // Cleanup is safe only after this invocation successfully created the
+    // root destination. In particular, never delete a path that won a
+    // create_new/create_dir race against us.
+    let mut root_created = false;
+    match copy_tree_inner(src, dst, mon, true, &mut root_created) {
         Ok(()) => Ok(()),
+        Err(error) if !root_created => Err(error),
         Err(error) => {
-            // Do not hide a cleanup failure: users need to know when a partial
-            // destination may still occupy disk space or contain incomplete data.
             match remove_tree(dst) {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(copy_cleanup_error(src, dst, error, cleanup)),
@@ -442,7 +455,7 @@ fn copy_cleanup_error(src: &Path, dst: &Path, error: io::Error, cleanup: io::Err
     )
 }
 
-fn copy_tree_inner(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> {
+fn copy_tree_inner(src: &Path, dst: &Path, mon: &dyn Monitor, is_root: bool, root_created: &mut bool) -> io::Result<()> {
     mon.wait_if_paused();
     if mon.cancelled() {
         return Err(cancelled_err());
@@ -452,15 +465,17 @@ fn copy_tree_inner(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> 
     if ft.is_symlink() {
         let target = fs::read_link(src)?;
         std::os::unix::fs::symlink(&target, dst)?;
+        if is_root { *root_created = true; }
         let _ = set_path_times(dst, &meta);
         mon.advance(0, src);
     } else if ft.is_dir() {
         fs::create_dir(dst)?;
+        if is_root { *root_created = true; }
         // Keep the folder writable while filling it, apply the real mode after.
         let _ = fs::set_permissions(dst, fs::Permissions::from_mode(0o700));
         for entry in fs::read_dir(src)? {
             let entry = entry?;
-            copy_tree_inner(&entry.path(), &dst.join(entry.file_name()), mon)?;
+            copy_tree_inner(&entry.path(), &dst.join(entry.file_name()), mon, false, root_created)?;
         }
         ignore_unsupported_perm(
             dst,
@@ -470,6 +485,7 @@ fn copy_tree_inner(src: &Path, dst: &Path, mon: &dyn Monitor) -> io::Result<()> 
         mon.advance(0, src);
     } else if ft.is_file() {
         copy_file(src, dst, &meta, mon)?;
+        if is_root { *root_created = true; }
     }
     Ok(())
 }
@@ -926,6 +942,26 @@ mod tests {
         assert_eq!(mode, 0o640);
         let src_m = fs::metadata(src.join("a.txt")).unwrap().mtime();
         assert_eq!(fs::metadata(dst.join("a.txt")).unwrap().mtime(), src_m);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn copy_never_removes_a_destination_it_did_not_create() {
+        let d = tmpdir("copy-collision");
+        let src = d.join("source");
+        let dst = d.join("destination");
+        fs::write(&src, b"incoming").unwrap();
+        fs::write(&dst, b"existing").unwrap();
+        let error = copy_tree(&src, &dst, &Silent).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).unwrap(), b"existing");
+
+        fs::remove_file(&dst).unwrap();
+        hooks::set(&["copy-destination-race"]);
+        let error = copy_tree(&src, &dst, &Silent).unwrap_err();
+        hooks::set(&[]);
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).unwrap(), b"squatter", "a raced-in destination must survive");
         fs::remove_dir_all(&d).unwrap();
     }
 
