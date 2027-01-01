@@ -3345,6 +3345,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
         let breadcrumb = breadcrumb.clone();
         let status = status.clone();
         let up = up.clone();
+        let up_for_render = up.clone();
         let archive = archive.to_path_buf();
         let parent = parent.clone();
         up.connect_clicked(move |_| {
@@ -3355,7 +3356,7 @@ fn append_archive_preview(body: &gtk::Box, archive: &Path, parent: &gtk::Window)
             *current.borrow_mut() = parent_directory.to_string_lossy().to_string();
             render_archive_preview_directory(
                 &list, entries, current.clone(), &breadcrumb, &status,
-                up.clone(), archive.clone(), parent.clone(),
+                up_for_render.clone(), archive.clone(), parent.clone(),
             );
         });
     }
