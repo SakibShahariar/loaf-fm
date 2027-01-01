@@ -6742,6 +6742,50 @@ fn show_properties_dialog(
     overview_page.append(&hero);
     let is_symlink = metadata.as_ref().is_some_and(|value| value.file_type().is_symlink());
     let kind = if is_symlink { "Symbolic link" } else if is_dir { "Folder" } else if is_file { "File" } else { "Special item" };
+    let logical_size = target_metadata.as_ref().filter(|meta| meta.is_file())
+        .map(|meta| format_size(meta.len()))
+        .unwrap_or_else(|| if is_real_dir { "Calculating…".into() } else { "–".into() });
+    let allocated_size = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            target_metadata.as_ref().filter(|meta| meta.is_file())
+                .map(|meta| format_size(meta.blocks().saturating_mul(512)))
+                .unwrap_or_else(|| if is_real_dir { "Calculating…".into() } else { "–".into() })
+        }
+        #[cfg(not(unix))]
+        {
+            logical_size.clone()
+        }
+    };
+    let summary_grid = gtk::Grid::new();
+    summary_grid.set_column_spacing(8);
+    summary_grid.set_row_spacing(8);
+    let make_stat_tile = |label: &str, value: &str| {
+        let tile = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        tile.add_css_class("card");
+        tile.set_hexpand(true);
+        tile.set_margin_top(8);
+        tile.set_margin_bottom(8);
+        tile.set_margin_start(10);
+        tile.set_margin_end(10);
+        let caption = gtk::Label::new(Some(label));
+        caption.set_xalign(0.0);
+        caption.add_css_class("dim-label");
+        caption.add_css_class("caption");
+        let value_label = gtk::Label::new(Some(value));
+        value_label.set_xalign(0.0);
+        value_label.add_css_class("title-3");
+        value_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        value_label.set_max_width_chars(16);
+        tile.append(&caption);
+        tile.append(&value_label);
+        tile
+    };
+    summary_grid.attach(&make_stat_tile(if is_dir { "Total size" } else { "Size" }, &logical_size), 0, 0, 1, 1);
+    summary_grid.attach(&make_stat_tile(if is_dir { "Items inside" } else { "On disk" }, if is_dir { "Calculating…" } else { &allocated_size }), 1, 0, 1, 1);
+    summary_grid.attach(&make_stat_tile("Type", kind), 2, 0, 1, 1);
+    overview_page.append(&summary_grid);
     let mut facts = vec![format!("Type: {kind}"), format!("Location: {}", path.parent().unwrap_or(Path::new("/")).display())];
     if let Some(meta) = target_metadata.as_ref() {
         if meta.is_file() {
