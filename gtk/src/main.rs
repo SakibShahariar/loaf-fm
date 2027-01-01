@@ -264,22 +264,13 @@ fn build_ui(app: &adw::Application) {
         label.set_xalign(0.0);
         label.set_hexpand(true);
         item.append(&label);
-        let button = gtk::Button::new();
-        button.set_hexpand(true);
-        button.set_halign(gtk::Align::Fill);
-        button.set_child(Some(&item));
-        button.add_css_class("flat");
-        row.set_child(Some(&button));
+        let sidebar_trash_button = gtk::Button::new();
+        sidebar_trash_button.set_hexpand(true);
+        sidebar_trash_button.set_halign(gtk::Align::Fill);
+        sidebar_trash_button.set_child(Some(&item));
+        sidebar_trash_button.add_css_class("flat");
+        row.set_child(Some(&sidebar_trash_button));
         sidebar.append(&row);
-        let nav = navigation.clone();
-        let list = file_list.clone();
-        let location = location.clone();
-        let status = gtk::Label::new(None);
-        let status_ref = status.clone();
-        button.connect_clicked(move |_| {
-            nav.borrow_mut().current = loaf_core::trash::home_trash();
-            populate_trash(&list, &nav, &location, &status_ref);
-        });
     }
 
     let files_scroll = gtk::ScrolledWindow::builder()
@@ -410,6 +401,16 @@ fn build_ui(app: &adw::Application) {
     }
 
     let status = gtk::Label::new(None);
+    {
+        let nav = navigation.clone();
+        let list = file_list.clone();
+        let location = location.clone();
+        let status_label = status.clone();
+        sidebar_trash_button.connect_clicked(move |_| {
+            nav.borrow_mut().current = loaf_core::trash::home_trash();
+            populate_trash(&list, &nav, &location, &status_label);
+        });
+    }
     {
         let nav = navigation.clone();
         let side = sidebar.clone();
