@@ -5676,6 +5676,10 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
             let request_id = generation.get().wrapping_add(1);
             generation.set(request_id);
             status.set_text("Searching PDF text…");
+            match_label.set_text("Searching…");
+            previous_match.set_sensitive(false);
+            next_match.set_sensitive(false);
+            matches.borrow_mut().clear();
             let (sender, receiver) = std::sync::mpsc::channel();
             let worker_path = path.clone();
             let worker_query = query.clone();
@@ -5711,6 +5715,7 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
             let previous_match = previous_match.clone();
             let next_match = next_match.clone();
             let query = query.clone();
+            let search_path = path.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                 if generation.get() != request_id {
                     return gtk::glib::ControlFlow::Break;
@@ -5731,7 +5736,7 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
                             match_label.set_text(&format!("1 / {found_count}"));
                             status.set_text(&format!("Found matches on {found_count} page(s)"));
                             request_pdf_page(
-                                path.clone(), page, picture.clone(), page_label.clone(), status.clone(),
+                                search_path.clone(), page, picture.clone(), page_label.clone(), status.clone(),
                                 page_count.clone(), previous.clone(), next.clone(), width.get(),
                             );
                         }
