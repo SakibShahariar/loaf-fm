@@ -5392,7 +5392,7 @@ fn format_media_duration(seconds: f64) -> String {
 fn read_audio_tags(path: &Path) -> (String, String, String, String) {
     let output = std::process::Command::new("ffprobe")
         .args([
-            "-v", "error", "-show_entries", "format_tags=title,artist,album",
+            "-v", "error", "-show_entries", "format=duration:format_tags=title,artist,album",
             "-of", "json",
         ])
         .arg(path)
