@@ -5734,10 +5734,6 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
                 count.clone(), previous_button.clone(), next_button.clone(), width.get(),
             );
         });
-        page_jump_input.connect_activate({
-            let button = page_jump_button.clone();
-            move |_| button.emit_clicked()
-        });
     }
     {
         let path = path.to_path_buf();
