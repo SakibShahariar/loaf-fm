@@ -5339,15 +5339,16 @@ fn audio_artwork_cache_path(path: &Path) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     path.to_string_lossy().hash(&mut hasher);
-    let modified = std::fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .ok()
+    let metadata = std::fs::metadata(path).ok();
+    let modified = metadata.as_ref()
+        .and_then(|meta| meta.modified().ok())
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
+    let size = metadata.map(|meta| meta.len()).unwrap_or(0);
     std::env::temp_dir()
         .join("loaf-gtk-audio-artwork")
-        .join(format!("{:016x}-{modified}.jpg", hasher.finish()))
+        .join(format!("{:016x}-{modified}-{size}.jpg", hasher.finish()))
 }
 
 fn extract_audio_artwork(path: &Path) -> Option<PathBuf> {
