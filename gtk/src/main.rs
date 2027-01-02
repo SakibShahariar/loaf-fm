@@ -5577,6 +5577,11 @@ fn navigate_pdf_match(
     );
 }
 
+fn pdf_clamp_page_number(requested: i32, page_count: u32) -> u32 {
+    let requested = requested.max(1) as u32;
+    if page_count == 0 { requested } else { requested.min(page_count) }
+}
+
 fn pdf_fit_width_render_size(viewport_width: i32) -> u32 {
     viewport_width.saturating_sub(32).clamp(700, 2800) as u32
 }
@@ -5608,6 +5613,17 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     toolbar.append(&zoom_in);
     toolbar.append(&zoom_reset);
     toolbar.append(&fit_width);
+    let page_jump = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let page_jump_label = gtk::Label::new(Some("Go to:"));
+    let page_jump_input = gtk::SpinButton::with_range(1.0, 9999.0, 1.0);
+    page_jump_input.set_value(1.0);
+    page_jump_input.set_size_request(72, -1);
+    page_jump_input.set_numeric(true);
+    let page_jump_button = gtk::Button::with_label("Go");
+    page_jump.append(&page_jump_label);
+    page_jump.append(&page_jump_input);
+    page_jump.append(&page_jump_button);
+    toolbar.append(&page_jump);
     let search_toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_placeholder_text(Some("Find text in PDF"));
@@ -5650,6 +5666,32 @@ fn append_pdf_preview(body: &gtk::Box, path: &Path) {
     let matching_pages = Rc::new(RefCell::new(Vec::<u32>::new()));
     let match_index = Rc::new(Cell::new(0usize));
     let search_generation = Rc::new(Cell::new(0u64));
+    {
+        let path = path.to_path_buf();
+        let page_input = page_jump_input.clone();
+        let current = current_page.clone();
+        let picture = picture.clone();
+        let page_label = page_label.clone();
+        let status = status.clone();
+        let count = page_count.clone();
+        let previous_button = previous.clone();
+        let next_button = next.clone();
+        let width = render_width.clone();
+        page_jump_button.connect_clicked(move |_| {
+            let requested = page_input.value_as_int();
+            let page = pdf_clamp_page_number(requested, count.get());
+            page_input.set_value(page as f64);
+            current.set(page);
+            request_pdf_page(
+                path.clone(), page, picture.clone(), page_label.clone(), status.clone(),
+                count.clone(), previous_button.clone(), next_button.clone(), width.get(),
+            );
+        });
+        page_jump_input.connect_activate({
+            let button = page_jump_button.clone();
+            move |_| button.emit_clicked()
+        });
+    }
     {
         let path = path.to_path_buf();
         let query_entry = search_entry.clone();
@@ -13556,6 +13598,15 @@ mod tests {
         assert_eq!(pdf_match_index_after_move(2, 3, 1), 0);
         assert_eq!(pdf_match_index_after_move(1, 3, 1), 2);
         assert_eq!(pdf_match_index_after_move(0, 0, 1), 0);
+    }
+
+    #[test]
+    fn pdf_page_jump_clamps_invalid_and_out_of_range_values() {
+        assert_eq!(pdf_clamp_page_number(-4, 12), 1);
+        assert_eq!(pdf_clamp_page_number(1, 12), 1);
+        assert_eq!(pdf_clamp_page_number(7, 12), 7);
+        assert_eq!(pdf_clamp_page_number(99, 12), 12);
+        assert_eq!(pdf_clamp_page_number(99, 0), 99);
     }
 
     #[test]
