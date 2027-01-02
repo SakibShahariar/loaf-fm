@@ -5335,6 +5335,45 @@ fn append_office_preview(body: &gtk::Box, path: &Path) {
     });
 }
 
+fn audio_artwork_cache_path(path: &Path) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.to_string_lossy().hash(&mut hasher);
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir()
+        .join("loaf-gtk-audio-artwork")
+        .join(format!("{:016x}-{modified}.jpg", hasher.finish()))
+}
+
+fn extract_audio_artwork(path: &Path) -> Option<PathBuf> {
+    let output = audio_artwork_cache_path(path);
+    if output.is_file() && std::fs::metadata(&output).ok()?.len() > 0 {
+        return Some(output);
+    }
+    let parent = output.parent()?;
+    std::fs::create_dir_all(parent).ok()?;
+    let result = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-i"])
+        .arg(path)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale=512:512:force_original_aspect_ratio=decrease"])
+        .arg(&output)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if result.status.success() && output.is_file() && std::fs::metadata(&output).ok()?.len() > 0 {
+        Some(output)
+    } else {
+        let _ = std::fs::remove_file(output);
+        None
+    }
+}
+
 fn read_audio_tags(path: &Path) -> (String, String, String) {
     let output = std::process::Command::new("ffprobe")
         .args([
@@ -5396,11 +5435,19 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
         let (sender, receiver) = std::sync::mpsc::channel();
         let metadata_path = path.to_path_buf();
         std::thread::spawn(move || {
-            let _ = sender.send(read_audio_tags(&metadata_path));
+            let tags = read_audio_tags(&metadata_path);
+            let artwork_path = extract_audio_artwork(&metadata_path);
+            let _ = sender.send((tags, artwork_path));
         });
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
             match receiver.try_recv() {
-                Ok((tag_title, tag_artist, tag_album)) => {
+                Ok(((tag_title, tag_artist, tag_album), artwork_path)) => {
+                    if let Some(artwork_path) = artwork_path {
+                        if let Some(path) = artwork_path.to_str() {
+                            artwork.set_from_file(Some(path));
+                            artwork.set_pixel_size(240);
+                        }
+                    }
                     if !tag_title.is_empty() { title.set_text(&tag_title); }
                     if !tag_artist.is_empty() {
                         artist.set_text(&tag_artist);
@@ -13598,6 +13645,15 @@ mod tests {
         assert_eq!(pdf_match_index_after_move(2, 3, 1), 0);
         assert_eq!(pdf_match_index_after_move(1, 3, 1), 2);
         assert_eq!(pdf_match_index_after_move(0, 0, 1), 0);
+    }
+
+    #[test]
+    fn audio_artwork_cache_path_is_stable_and_namespaced() {
+        let first = audio_artwork_cache_path(Path::new("/tmp/example.flac"));
+        let second = audio_artwork_cache_path(Path::new("/tmp/example.flac"));
+        assert_eq!(first, second);
+        assert!(first.to_string_lossy().contains("loaf-gtk-audio-artwork"));
+        assert!(first.extension().is_some_and(|extension| extension == "jpg"));
     }
 
     #[test]
