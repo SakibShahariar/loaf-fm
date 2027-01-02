@@ -5401,7 +5401,7 @@ fn read_audio_tags(path: &Path) -> (String, String, String, String) {
         .output();
     let Ok(output) = output else { return (String::new(), String::new(), String::new(), String::new()) };
     if !output.status.success() {
-        return (String::new(), String::new(), String::new());
+        return (String::new(), String::new(), String::new(), String::new());
     }
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
     let tags = &value["format"]["tags"];
