@@ -5374,7 +5374,22 @@ fn extract_audio_artwork(path: &Path) -> Option<PathBuf> {
     }
 }
 
-fn read_audio_tags(path: &Path) -> (String, String, String) {
+fn format_media_duration(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds < 0.0 {
+        return String::new();
+    }
+    let total = seconds.round() as u64;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let secs = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes}:{secs:02}")
+    }
+}
+
+fn read_audio_tags(path: &Path) -> (String, String, String, String) {
     let output = std::process::Command::new("ffprobe")
         .args([
             "-v", "error", "-show_entries", "format_tags=title,artist,album",
@@ -5384,7 +5399,7 @@ fn read_audio_tags(path: &Path) -> (String, String, String) {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .output();
-    let Ok(output) = output else { return (String::new(), String::new(), String::new()) };
+    let Ok(output) = output else { return (String::new(), String::new(), String::new(), String::new()) };
     if !output.status.success() {
         return (String::new(), String::new(), String::new());
     }
@@ -5399,7 +5414,11 @@ fn read_audio_tags(path: &Path) -> (String, String, String) {
             .unwrap_or("")
             .to_string()
     };
-    (get("title"), get("artist"), get("album"))
+    let duration = value["format"]["duration"].as_str()
+        .and_then(|value| value.parse::<f64>().ok())
+        .map(format_media_duration)
+        .unwrap_or_default();
+    (get("title"), get("artist"), get("album"), duration)
 }
 
 fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bool) {
@@ -5424,6 +5443,9 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
         let album = gtk::Label::new(None);
         album.add_css_class("dim-label");
         album.set_visible(false);
+        let duration = gtk::Label::new(None);
+        duration.add_css_class("dim-label");
+        duration.set_visible(false);
         let controls = gtk::MediaControls::new(Some(&media));
         controls.set_hexpand(true);
         body.set_valign(gtk::Align::Center);
@@ -5431,6 +5453,7 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
         body.append(&title);
         body.append(&artist);
         body.append(&album);
+        body.append(&duration);
         body.append(&controls);
         let (sender, receiver) = std::sync::mpsc::channel();
         let metadata_path = path.to_path_buf();
@@ -5441,7 +5464,7 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
         });
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
             match receiver.try_recv() {
-                Ok(((tag_title, tag_artist, tag_album), artwork_path)) => {
+                Ok(((tag_title, tag_artist, tag_album, tag_duration), artwork_path)) => {
                     if let Some(artwork_path) = artwork_path {
                         if let Some(path) = artwork_path.to_str() {
                             artwork.set_from_file(Some(path));
@@ -5456,6 +5479,10 @@ fn append_media_preview(body: &gtk::Box, path: &Path, is_audio: bool, is_gif: bo
                     if !tag_album.is_empty() {
                         album.set_text(&tag_album);
                         album.set_visible(true);
+                    }
+                    if !tag_duration.is_empty() {
+                        duration.set_text(&format!("Duration · {tag_duration}"));
+                        duration.set_visible(true);
                     }
                     gtk::glib::ControlFlow::Break
                 }
@@ -13641,6 +13668,15 @@ mod tests {
         assert_eq!(pdf_match_index_after_move(2, 3, 1), 0);
         assert_eq!(pdf_match_index_after_move(1, 3, 1), 2);
         assert_eq!(pdf_match_index_after_move(0, 0, 1), 0);
+    }
+
+    #[test]
+    fn media_duration_formats_hours_minutes_and_invalid_values() {
+        assert_eq!(format_media_duration(0.0), "0:00");
+        assert_eq!(format_media_duration(65.4), "1:05");
+        assert_eq!(format_media_duration(3661.0), "1:01:01");
+        assert_eq!(format_media_duration(f64::NAN), "");
+        assert_eq!(format_media_duration(-1.0), "");
     }
 
     #[test]
